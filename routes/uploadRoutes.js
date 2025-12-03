@@ -1,10 +1,10 @@
+// routes/upload.js - CORRECTED
 import express from "express";
 import { upload } from "../middleware/uploadMulter.js";
 import { uploadPhotos } from "../controllers/uploadController.js";
 
-const router = express.Router();
+const uploadRouter = express.Router();
 
-// /api/upload
-router.post("/", upload.array("photos", 20), uploadPhotos);
+uploadRouter.post("/", upload.array("images", 20), uploadPhotos); 
 
-export default router;
+export default uploadRouter;
