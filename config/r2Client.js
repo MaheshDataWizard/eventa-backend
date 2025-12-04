@@ -1,7 +1,6 @@
-// config/r2Client.js - FIXED WITH dotenv
 import { S3Client } from "@aws-sdk/client-s3";
 import dotenv from 'dotenv';
-dotenv.config();  // ← ADD THIS
+dotenv.config();
 
 export const r2 = new S3Client({
   region: "auto",

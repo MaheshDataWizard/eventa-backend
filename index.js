@@ -1,12 +1,14 @@
+// server.js - FIXED VERSION (TOP)
 import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
 import connectDB from "./config/db.js";
 import userRouter from "./routes/userRoutes.js";
-import cookieParser from "cookie-parser"
-import uploadRoutes from "./routes/uploadRoutes.js";
+import cookieParser from "cookie-parser";
 import imageRouter from "./routes/imageRoutes.js";
 import uploadRouter from "./routes/uploadRoutes.js";
+import eventRouter from "./routes/eventRoutes.js";
+import publicRouter from "./routes/publicRoutes.js";
 
 dotenv.config();
 connectDB();
@@ -20,23 +22,21 @@ app.use(
   })
 );
 
-
-
-// console.log('R2 Credentials:', {
-//   accountId: process.env.R2_ACCOUNT_ID?.substring(0, 8) + '...',
-//   accessKeyId: process.env.R2_ACCESS_KEY_ID?.substring(0, 8) + '...',
-//   hasSecret: !!process.env.R2_SECRET_ACCESS_KEY,
-//   endpoint: process.env.R2_ENDPOINT
-// });
-
 app.use(express.json());
-app.use(cookieParser())
-// Protect all API routes
-// API Routes
-app.use('/api/upload', uploadRouter); 
+app.use(cookieParser());
+
+// Routes
+app.get("/", (req, res) => {
+  console.log("Connection Working!! ");
+  res.send("Bhai Its Working");
+});
+
 app.use("/api/user", userRouter);
+app.use("/api/events", eventRouter);
+app.use("/api/upload", uploadRouter);
 app.use("/api/images", imageRouter);
-// Start Server
+app.use("/api/public", publicRouter);
+
 app.listen(process.env.PORT, () => {
   console.log(`Server running on port ${process.env.PORT}`);
 });

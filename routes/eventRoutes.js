@@ -1,22 +1,10 @@
 import express from "express";
-import Event from "../models/Event.js";
+import { createEvent, getEvents } from "../controllers/eventController.js";
+import { apiAuth, photographerAuth } from "../middleware/auth.js";
 
-const router = express.Router();
+const eventRouter = express.Router();
 
-// Create Event
-router.post("/create", async (req, res) => {
-  try {
-    const newEvent = await Event.create(req.body);
-    res.json({ message: "Event created successfully", event: newEvent });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
+eventRouter.post("/", apiAuth, photographerAuth, createEvent);
+eventRouter.get("/", apiAuth, photographerAuth, getEvents);
 
-// Get all events
-router.get("/", async (req, res) => {
-  const events = await Event.find();
-  res.json(events);
-});
-
-export default router;
+export default eventRouter;

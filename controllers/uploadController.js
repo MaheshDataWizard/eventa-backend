@@ -1,39 +1,94 @@
-// controllers/uploadController.js - ADD MISSING IMPORT
-import { PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';  // ✅ GetObjectCommand added
-import { r2 } from '../config/r2Client.js';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+// controllers/uploadController.js - UPDATED FOR eventId (MongoDB _id)
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { r2 } from "../config/r2Client.js";
+import Event from "../models/eventModel.js";
 
 export const uploadPhotos = async (req, res) => {
   try {
-    if (!req.files || req.files.length === 0) {
+    const photographerId = req.user.id;
+    const eventId = req.body.eventId;  // MongoDB _id, use eventId now
+    const files = req.files;
+    
+    if (!files || files.length === 0) {
       return res.status(400).json({ success: false, message: "No files uploaded" });
     }
 
-    const bucket = process.env.R2_BUCKET_NAME || 'app-images-bucket';
-    const uploadedUrls = [];
-
-    for (const image of req.files) {
-      const key = `images/${Date.now()}-${image.originalname}`;
-      
-      // 1. UPLOAD to R2
-      const putCommand = new PutObjectCommand({
-        Bucket: bucket,
-        Key: key,
-        Body: image.buffer,
-        ContentType: image.mimetype,
-      });
-      await r2.send(putCommand);
-
-      // 2. GENERATE signed URL
-      const getCommand = new GetObjectCommand({ Bucket: bucket, Key: key });  // ✅ Line 30 fixed
-      const signedUrl = await getSignedUrl(r2, getCommand, { expiresIn: 3600 });
-
-      uploadedUrls.push({ key, url: signedUrl, size: image.size });
+    if (!eventId) {
+      return res.status(400).json({ success: false, message: "Event ID required" });
     }
 
-    res.json({ success: true, urls: uploadedUrls, count: uploadedUrls.length });
+    // Find event by MongoDB _id 
+    const event = await Event.findById(eventId);
+
+    if (!event) {
+      return res.status(404).json({
+        success: false,
+        message: "Event not found",
+      });
+    }
+
+    // Verify photographer owns this event
+    if (event.photographerId.toString() !== photographerId) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. You are not assigned to this event.",
+      });
+    }
+
+    const bucketName = process.env.R2_BUCKET_NAME;
+    const uploadedUrls = [];
+    
+    // Use eventId as folder name for R2 keys
+    const r2Folder = event._id.toString();
+
+    // Upload photos to R2
+    for (const file of files) {
+      const key = `photographers/${photographerId}/events/${r2Folder}/${Date.now()}_${file.originalname}`;
+
+      const command = new PutObjectCommand({
+        Bucket: bucketName,
+        Key: key,
+        Body: file.buffer,
+        ContentType: file.mimetype,
+      });
+
+      await r2.send(command);
+
+      // Generate signed URL for preview (valid 1 hour)
+      const signedUrl = await getSignedUrl(
+        r2,
+        new PutObjectCommand({
+          Bucket: bucketName,
+          Key: key,
+        }),
+        { expiresIn: 3600 }
+      );
+
+      uploadedUrls.push({
+        key,
+        url: signedUrl,
+        originalName: file.originalname,
+      });
+    }
+
+    // Increment photo count in event
+    await Event.findByIdAndUpdate(event._id, {
+      $inc: { photosCount: files.length },
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: `${files.length} photos uploaded successfully`,
+      photos: uploadedUrls,
+      r2Prefix: `photographers/${photographerId}/events/${r2Folder}/`,
+    });
   } catch (error) {
-    console.error('R2 Upload Error:', error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error("UPLOAD ERROR:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong during upload.",
+      error: error.message,
+    });
   }
 };

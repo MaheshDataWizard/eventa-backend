@@ -1,4 +1,3 @@
-// controllers/fetchImages.js - SIGNED URL VERSION
 import { ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
 import { r2 } from '../config/r2Client.js';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -17,7 +16,6 @@ export const fetchImages = async (req, res) => {
     
     const images = await Promise.all(
       (listResult.Contents || []).map(async (obj) => {
-        // Generate signed URL (valid 1 hour)
         const getCommand = new GetObjectCommand({ 
           Bucket: bucket, 
           Key: obj.Key 
@@ -29,7 +27,7 @@ export const fetchImages = async (req, res) => {
           key: obj.Key,
           size: obj.Size,
           lastModified: obj.LastModified,
-          url: signedUrl  // ✅ Direct image URL for <img src>
+          url: signedUrl 
         };
       })
     );

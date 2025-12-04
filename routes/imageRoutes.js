@@ -1,7 +1,10 @@
 import express from "express";
-import { fetchImages } from "../controllers/fetchImages.js";
+import { fetchImages } from "../controllers/imageController.js";
+import { apiAuth, photographerAuth } from "../middleware/auth.js";
 
-const imageRouter = express.Router();
+const router = express.Router();
 
-imageRouter.get("/", fetchImages);
-export default imageRouter;
+// GET /api/images/:eventId - fetch images for event
+router.get("/:eventId", apiAuth, photographerAuth, fetchImages);
+
+export default router;
