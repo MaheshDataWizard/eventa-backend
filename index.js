@@ -9,7 +9,8 @@ import imageRouter from "./routes/imageRoutes.js";
 import uploadRouter from "./routes/uploadRoutes.js";
 import eventRouter from "./routes/eventRoutes.js";
 import publicRouter from "./routes/publicRoutes.js";
-
+import paymentRouter from "./routes/paymentRoutes.js";
+import downloadRoute from "./routes/downloadRoutes.js";
 dotenv.config();
 connectDB();
 
@@ -36,6 +37,8 @@ app.use("/api/events", eventRouter);
 app.use("/api/upload", uploadRouter);
 app.use("/api/images", imageRouter);
 app.use("/api/public", publicRouter);
+app.use("/api/payment", paymentRouter);
+app.use("/api/download", downloadRoute);
 
 app.listen(process.env.PORT, () => {
   console.log(`Server running on port ${process.env.PORT}`);

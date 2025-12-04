@@ -1,0 +1,43 @@
+import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { r2 } from "../config/r2Client.js";
+import dotenv from "dotenv";
+dotenv.config();
+
+
+export const downloadSinglePhoto = async (req, res) => {
+  try {
+    const { photoKey } = req.params;
+    const bucketName = process.env.R2_BUCKET_NAME;
+
+    const command = new GetObjectCommand({
+      Bucket: bucketName,
+      Key: photoKey,
+    });
+
+    const signedUrl = await getSignedUrl(r2, command, { expiresIn: 900 });
+    
+    res.json({ success: true, url: signedUrl });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const downloadMultiplePhotos = async (req, res) => {
+  try {
+    const { photoKeys } = req.body;
+    
+    const urls = await Promise.all(photoKeys.map(async (key) => {
+      const command = new GetObjectCommand({
+        Bucket: process.env.R2_BUCKET_NAME,
+        Key: key,
+      });
+      const signedUrl = await getSignedUrl(r2, command, { expiresIn: 900 });
+      return { key, url: signedUrl };
+    }));
+
+    res.json({ success: true, urls });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
