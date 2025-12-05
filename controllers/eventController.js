@@ -1,5 +1,5 @@
 import Event from "../models/eventModel.js";
-import dotenv from 'dotenv';
+import dotenv from "dotenv";
 dotenv.config();
 
 export const createEvent = async (req, res) => {
@@ -71,7 +71,9 @@ export const getEvents = async (req, res) => {
 
     const events = await Event.find({ photographerId })
       .sort({ createdAt: -1 })
-      .select("id eventName eventDate location photosCount isPublic");
+      .select(
+        "id eventName eventDate location photosCount isPublic shareCode "
+      );
 
     return res.status(200).json({
       success: true,
@@ -83,6 +85,7 @@ export const getEvents = async (req, res) => {
         location: event.location,
         photosCount: event.photosCount,
         isPublic: event.isPublic,
+        shareCode: event.shareCode,
       })),
     });
   } catch (error) {
