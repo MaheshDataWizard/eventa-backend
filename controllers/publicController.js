@@ -1,4 +1,4 @@
-import { ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { ListObjectsV2Command, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { r2 } from "../config/r2Client.js";
 import Event from "../models/eventModel.js";
@@ -13,8 +13,6 @@ export const publicGallery = async (req, res) => {
       shareCode,
       isPublic: true,
     }).populate("photographerId", "name");
-
-    console.log("Line no 17 : ", event._id.toString());
 
     if (!event) {
       return res.status(404).json({
@@ -41,7 +39,7 @@ export const publicGallery = async (req, res) => {
       for (const obj of data.Contents) {
         const signedUrl = await getSignedUrl(
           r2,
-          new ListObjectsV2Command({
+          new GetObjectCommand({
             Bucket: bucketName,
             Key: obj.Key,
           }),
@@ -66,13 +64,6 @@ export const publicGallery = async (req, res) => {
       },
       images,
     });
-
-    return res.json(
-      { success: true, photographerId },
-      {
-        ...event,
-      }
-    );
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
