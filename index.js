@@ -18,7 +18,7 @@ const app = express();
 
 app.use(
   cors({
-    origin: "https://eventa-ai.vercel.app",
+    origin: process.env.FRONTEND_URL || "http://localhost:5173",
     credentials: true,
   })
 );
