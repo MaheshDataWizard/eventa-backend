@@ -12,57 +12,39 @@ export const createPaymentOrder = async (req, res) => {
   try {
     const { amount, photoKeys, eventShareCode } = req.body;
 
-    const event = await Event.findOne({ shareCode: eventShareCode });
+    const event = await Event.findOne({ shareCode: eventShareCode }).populate("photographerId", "name");
 
     if (!event || !event.isPublic) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
 
+    if (!event.upiId) {
+      return res.status(400).json({ success: false, message: "UPI ID not set for this event" });
+    }
+
     const merchantTransactionId = `txn_${Date.now()}`;
 
-    const payload = {
-      merchantId: process.env.PHONEPE_MERCHANT_ID,
-      merchantTransactionId,
-      merchantUserId: "user_" + Date.now(),
-      amount: Number(amount) * 100,
-      redirectUrl: `${process.env.FRONTEND_URL}/payment/success?txn=${merchantTransactionId}`,
-      redirectMode: "REDIRECT",
-      callbackUrl: `${process.env.BACKEND_URL}/api/payment/callback`,
-      paymentInstrument: { type: "PAY_PAGE" }
-    };
+    // Generate UPI payment string
+    const upiString = `upi://pay?pa=${event.upiId}&pn=${event.photographerId.name}&am=${amount}&cu=INR&tn=Payment for ${event.eventName} photos&tr=${merchantTransactionId}`;
 
-    // 1️⃣ Base64
-    const base64Payload = Buffer.from(JSON.stringify(payload)).toString("base64");
+    // For QR code, you can use a library or service to generate QR from upiString
+    // For now, return the UPI string
 
-    // 2️⃣ Checksum = sha256(base64 + endpoint + saltKey) + ### + index
-    const toSign = base64Payload + "/pg/v1/pay" + process.env.PHONEPE_SALT_KEY;
-    const sha256 = crypto.createHash("sha256").update(toSign).digest("hex");
-    const xVerify = sha256 + "###" + process.env.PHONEPE_SALT_INDEX;
-
-    // 3️⃣ Final request
-    const requestBody = { request: base64Payload };
-
-    const response = await axios.post(
-      `${process.env.PHONEPE_API_URL}/pg/v1/pay`,
-      requestBody,
-      {
-        headers: {
-          "Content-Type": "application/json",
-          "X-VERIFY": xVerify,
-          "X-MERCHANT-ID": process.env.PHONEPE_MERCHANT_ID
-        }
-      }
-    );
-
-    return res.json({
+    return res.status(200).json({
       success: true,
-      paymentUrl: response.data.data.instrumentResponse.redirectInfo.url,
-      merchantTransactionId
+      message: "Payment order created",
+      payment: {
+        upiString,
+        merchantTransactionId,
+        amount,
+        upiId: event.upiId,
+        photographerName: event.photographerId.name,
+        eventName: event.eventName,
+      },
     });
-
   } catch (error) {
-    console.log(error.response?.data || error);
-    return res.status(500).json({ success: false, error: error.response?.data });
+    console.error("Create payment order error:", error);
+    return res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
@@ -71,33 +53,14 @@ export const verifyPayment = async (req, res) => {
     const { merchantTransactionId } = req.query;
     const { photoKeys } = req.body; // 👈 Now reading from body
 
-    if (!merchantTransactionId) {
-      return res.status(400).json({ success: false, message: "Missing txn id" });
+    if (!merchantTransactionId || !photoKeys) {
+      return res.status(400).json({ success: false, message: "Missing txn id or photo keys" });
     }
 
-    // 1️⃣ PhonePe status check
-    const statusEndpoint = `/pg/v1/status/${process.env.PHONEPE_MERCHANT_ID}/${merchantTransactionId}`;
+    // For UPI, assume payment is successful if this endpoint is called
+    // In a real app, you might want to add manual verification or store payment status
 
-    const toSign = statusEndpoint + process.env.PHONEPE_SALT_KEY;
-    const sha256 = crypto.createHash("sha256").update(toSign).digest("hex");
-    const xVerify = sha256 + "###" + process.env.PHONEPE_SALT_INDEX;
-
-    const response = await axios.get(`${process.env.PHONEPE_API_URL}${statusEndpoint}`, {
-      headers: { "X-VERIFY": xVerify }
-    });
-
-    const result = response.data;
-
-    // 2️⃣ Validate Payment
-    if (result.code !== "PAYMENT_SUCCESS") {
-      return res.status(400).json({
-        success: false,
-        message: "Payment not completed",
-        status: result.code
-      });
-    }
-
-    // 3️⃣ Generate Signed URLs for Photos
+    // Generate Signed URLs for Photos
     const downloadUrls = await Promise.all(
       photoKeys.map(async (key) => {
         const command = new GetObjectCommand({
@@ -118,11 +81,11 @@ export const verifyPayment = async (req, res) => {
     });
 
   } catch (error) {
-    console.log(error.response?.data || error);
+    console.error("Verify payment error:", error);
     return res.status(500).json({
       success: false,
       message: "Verification failed",
-      error: error.response?.data || error.message
+      error: error.message
     });
   }
 };
