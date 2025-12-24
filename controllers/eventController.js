@@ -4,13 +4,13 @@ dotenv.config();
 
 export const createEvent = async (req, res) => {
   try {
-    const { eventName, eventDate, location, description } = req.body;
+    const { eventName, eventDate, location, description, upiId } = req.body;
     const photographerId = req.user.id;
 
-    if (!eventName) {
+    if (!eventName || !upiId) {
       return res.status(400).json({
         success: false,
-        message: "Event name required",
+        message: "Event name and UPI ID required",
       });
     }
 
@@ -34,6 +34,7 @@ export const createEvent = async (req, res) => {
       eventDate,
       location,
       description,
+      upiId,
     });
 
     return res.status(201).json({
@@ -47,6 +48,7 @@ export const createEvent = async (req, res) => {
         eventName: newEvent.eventName,
         photosCount: newEvent.photosCount,
         isPublic: newEvent.isPublic,
+        upiId: newEvent.upiId,
       },
     });
   } catch (error) {
