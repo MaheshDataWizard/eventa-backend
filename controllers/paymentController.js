@@ -7,10 +7,11 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { r2 } from "../config/r2Client.js";
 import Event from "../models/eventModel.js";
+import Payment from "../models/paymentModel.js";
 
 export const createPaymentOrder = async (req, res) => {
   try {
-    const { amount, photoKeys, eventShareCode } = req.body;
+    const { amount, photoKeys, eventShareCode, paymentMethod } = req.body;
 
     const event = await Event.findOne({ shareCode: eventShareCode }).populate("photographerId", "name");
 
@@ -22,19 +23,25 @@ export const createPaymentOrder = async (req, res) => {
       return res.status(400).json({ success: false, message: "UPI ID not set for this event" });
     }
 
-    const merchantTransactionId = `txn_${Date.now()}`;
+    const merchantTransactionId = `txn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-    // Generate UPI payment string
-    const upiString = `upi://pay?pa=${event.upiId}&pn=${event.photographerId.name}&am=${amount}&cu=INR&tn=Payment for ${event.eventName} photos&tr=${merchantTransactionId}`;
+    // Create payment record
+    const payment = new Payment({
+      merchantTransactionId,
+      eventId: event._id,
+      photographerId: event.photographerId._id,
+      amount,
+      photoKeys,
+      paymentMethod,
+      status: 'PENDING'
+    });
 
-    // For QR code, you can use a library or service to generate QR from upiString
-    // For now, return the UPI string
+    await payment.save();
 
     return res.status(200).json({
       success: true,
       message: "Payment order created",
       payment: {
-        upiString,
         merchantTransactionId,
         amount,
         upiId: event.upiId,
@@ -43,49 +50,85 @@ export const createPaymentOrder = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Create payment order error:", error);
     return res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
-export const verifyPayment = async (req, res) => {
+export const getPaymentStatus = async (req, res) => {
   try {
-    const { merchantTransactionId } = req.query;
-    const { photoKeys } = req.body; // 👈 Now reading from body
+    const { merchantTransactionId } = req.params;
 
-    if (!merchantTransactionId || !photoKeys) {
-      return res.status(400).json({ success: false, message: "Missing txn id or photo keys" });
+    const payment = await Payment.findOne({ merchantTransactionId });
+
+    if (!payment) {
+      return res.status(404).json({ success: false, message: "Payment not found" });
     }
-
-    // For UPI, assume payment is successful if this endpoint is called
-    // In a real app, you might want to add manual verification or store payment status
-
-    // Generate Signed URLs for Photos
-    const downloadUrls = await Promise.all(
-      photoKeys.map(async (key) => {
-        const command = new GetObjectCommand({
-          Bucket: process.env.R2_BUCKET_NAME,
-          Key: key,
-        });
-
-        const signedUrl = await getSignedUrl(r2, command, { expiresIn: 900 });
-
-        return { key, url: signedUrl };
-      })
-    );
 
     return res.json({
       success: true,
-      paymentStatus: "COMPLETED",
-      downloadUrls
+      paymentStatus: payment.status,
     });
-
   } catch (error) {
-    console.error("Verify payment error:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Verification failed",
-      error: error.message
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+export const getEarnings = async (req, res) => {
+  try {
+    const photographerId = req.user.id; // Assuming user is set by auth middleware
+
+    // Aggregate earnings by event
+    const earnings = await Payment.aggregate([
+      {
+        $match: {
+          photographerId: new require('mongoose').Types.ObjectId(photographerId),
+          status: 'COMPLETED'
+        }
+      },
+      {
+        $group: {
+          _id: '$eventId',
+          totalAmount: { $sum: '$amount' },
+          paymentCount: { $sum: 1 },
+          photoCount: { $sum: { $size: '$photoKeys' } },
+          lastPaymentDate: { $max: '$completedAt' }
+        }
+      },
+      {
+        $lookup: {
+          from: 'events',
+          localField: '_id',
+          foreignField: '_id',
+          as: 'event'
+        }
+      },
+      {
+        $unwind: '$event'
+      },
+      {
+        $project: {
+          eventId: '$_id',
+          eventName: '$event.eventName',
+          totalAmount: 1,
+          paymentCount: 1,
+          photoCount: 1,
+          lastPaymentDate: 1
+        }
+      },
+      {
+        $sort: { lastPaymentDate: -1 }
+      }
+    ]);
+
+    // Calculate total earnings
+    const totalEarnings = earnings.reduce((sum, earning) => sum + earning.totalAmount, 0);
+
+    return res.json({
+      success: true,
+      earnings,
+      totalEarnings
     });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: "Server error" });
   }
 };
