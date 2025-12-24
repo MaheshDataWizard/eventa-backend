@@ -23,12 +23,12 @@ app.use(
   })
 );
 
+
 app.use(express.json());
 app.use(cookieParser());
 
 // Routes
 app.get("/", (req, res) => {
-  console.log("Connection Working!! ");
   res.send("Bhai Its Working");
 });
 
@@ -41,5 +41,5 @@ app.use("/api/payment", paymentRouter);
 app.use("/api/download", downloadRoute);
 
 app.listen(process.env.PORT, () => {
-  console.log(`Server running on port ${process.env.PORT}`);
+  // Server started
 });

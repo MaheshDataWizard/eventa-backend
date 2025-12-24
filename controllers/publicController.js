@@ -8,8 +8,6 @@ export const publicGallery = async (req, res) => {
     const { shareCode } = req.params;
     const bucketName = process.env.R2_BUCKET_NAME;
 
-    console.log("Fetching public gallery for shareCode:", shareCode);
-
     // ✅ Verify event exists, is public, AND belongs to photographer
     const event = await Event.findOne({
       shareCode,
@@ -17,21 +15,17 @@ export const publicGallery = async (req, res) => {
     }).populate("photographerId", "name");
 
     if (!event) {
-      console.log("Event not found for shareCode:", shareCode);
       return res.status(404).json({
         success: false,
         message: "Event not found or not public",
       });
     }
 
-    console.log("Event found:", event.eventName, "Photographer:", event.photographerId?.name);
-
     const photographerId = event.photographerId._id.toString();
     const eventId = event._id.toString();
 
     // ✅ EXACT photographer + event prefix
     const prefix = `photographers/${photographerId}/events/${eventId}/`;
-    console.log("R2 prefix:", prefix, "Bucket:", bucketName);
 
     const command = new ListObjectsV2Command({
       Bucket: bucketName,
@@ -39,7 +33,6 @@ export const publicGallery = async (req, res) => {
     });
 
     const data = await r2.send(command);
-    console.log("R2 list result, contents count:", data.Contents?.length || 0);
 
     const images = [];
 
@@ -63,8 +56,6 @@ export const publicGallery = async (req, res) => {
         });
       }
     }
-
-    console.log("Generated signed URLs for", images.length, "images");
 
     return res.json({
       success: true,
