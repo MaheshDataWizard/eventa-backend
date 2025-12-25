@@ -1,4 +1,7 @@
 import Event from "../models/eventModel.js";
+import Image from "../models/Image.js";
+import { ListObjectsV2Command, DeleteObjectsCommand } from "@aws-sdk/client-s3";
+import { r2 } from "../config/r2Client.js";
 import dotenv from "dotenv";
 dotenv.config();
 
@@ -92,5 +95,95 @@ export const getEvents = async (req, res) => {
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+export const deleteEvent = async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const photographerId = req.user.id;
+    const bucketName = process.env.R2_BUCKET_NAME;
+
+    // Verify event exists and photographer owns it
+    const event = await Event.findById(eventId);
+    if (!event) {
+      return res.status(404).json({
+        success: false,
+        message: "Event not found",
+      });
+    }
+
+    if (event.photographerId.toString() !== photographerId) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. You are not authorized to delete this event.",
+      });
+    }
+
+    // 1. List all objects in R2 for this event (handle pagination)
+    const prefix = `photographers/${photographerId}/events/${eventId}/`;
+    const allKeys = [];
+    let continuationToken = undefined;
+    let totalObjects = 0;
+
+    do {
+      const listCommand = new ListObjectsV2Command({
+        Bucket: bucketName,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+        MaxKeys: 1000,
+      });
+
+      const listResult = await r2.send(listCommand);
+
+      if (listResult.Contents && listResult.Contents.length > 0) {
+        allKeys.push(...listResult.Contents.map((obj) => ({ Key: obj.Key })));
+        totalObjects += listResult.Contents.length;
+      }
+
+      continuationToken = listResult.NextContinuationToken;
+    } while (continuationToken);
+
+    // 2. Delete all objects in batches of 1000 (DeleteObjectsCommand limit)
+    if (allKeys.length > 0) {
+      for (let i = 0; i < allKeys.length; i += 1000) {
+        const batch = allKeys.slice(i, i + 1000);
+        const deleteCommand = new DeleteObjectsCommand({
+          Bucket: bucketName,
+          Delete: {
+            Objects: batch,
+            Quiet: false,
+          },
+        });
+
+        try {
+          await r2.send(deleteCommand);
+          console.log(`Deleted ${batch.length} objects from R2 for event ${eventId}`);
+        } catch (deleteError) {
+          console.error(`Error deleting batch from R2:`, deleteError);
+          // Continue with database cleanup even if R2 deletion partially fails
+        }
+      }
+    }
+
+    // 3. Delete all Image records from database
+    const deleteImagesResult = await Image.deleteMany({ eventId: event._id });
+    console.log(`Deleted ${deleteImagesResult.deletedCount} image records from database`);
+
+    // 4. Delete the Event record
+    await Event.findByIdAndDelete(eventId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Event and all associated resources deleted successfully",
+      deletedImages: deleteImagesResult.deletedCount,
+      deletedObjects: totalObjects,
+    });
+  } catch (error) {
+    console.error("Delete event error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while deleting event",
+    });
   }
 };
