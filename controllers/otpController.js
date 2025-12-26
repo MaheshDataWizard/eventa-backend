@@ -1,113 +1,147 @@
+// Import required models and libraries
 import OTP from "../models/otpModel.js";
 import User from "../models/userModel.js";
 import { sendOTPEmail } from "../utils/emailService.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 
-// Generate 6-digit OTP
+/**
+ * Generate a 6-digit numeric OTP as string
+ */
 const generateOTP = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
 };
 
-// Send OTP for login
+/**
+ * Prevent OTP spam:
+ * Checks if an OTP was created in the last 60 seconds
+ */
+const checkRecentOtp = async (email, type) => {
+  const recentOtp = await OTP.findOne({
+    email,
+    type,
+    createdAt: { $gt: new Date(Date.now() - 60 * 1000) }, // last 1 minute
+  });
+
+  return !!recentOtp; // returns true or false
+};
+
+/**
+ * SEND LOGIN OTP
+ */
 export const sendLoginOTP = async (req, res) => {
   try {
     const { email } = req.body;
 
+    // Validate input
     if (!email) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Email is required" });
+      return res.status(400).json({
+        success: false,
+        message: "Email is required",
+      });
     }
 
     // Check if user exists
     const user = await User.findOne({ email });
     if (!user) {
-      return res
-        .status(404)
-        .json({ success: false, message: "User not found. Please sign up first." });
+      return res.status(404).json({
+        success: false,
+        message: "User not found. Please sign up first.",
+      });
     }
 
-    // Generate OTP
-    const otp = generateOTP();
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+    // Rate limiting: block OTP resend within 1 minute
+    if (await checkRecentOtp(email, "login")) {
+      return res.status(429).json({
+        success: false,
+        message: "Please wait before requesting another OTP",
+      });
+    }
 
-    // Delete old OTPs for this email and type
+    // Generate OTP and hash it before saving
+    const otp = generateOTP();
+    const hashedOTP = await bcrypt.hash(otp, 10);
+
+    // Remove old login OTPs
     await OTP.deleteMany({ email, type: "login" });
 
     // Save new OTP
     await OTP.create({
       email,
-      otp,
+      otp: hashedOTP,
       type: "login",
-      expiresAt,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes
     });
 
-    // Send OTP via email
-    const emailSent = await sendOTPEmail(email, otp, "login");
-    
-    if (!emailSent) {
-      return res
-        .status(500)
-        .json({ success: false, message: "Failed to send OTP email" });
-    }
+    // Send OTP email
+    await sendOTPEmail(email, otp, "login");
 
     return res.status(200).json({
       success: true,
       message: "OTP sent to your email",
     });
   } catch (error) {
-    console.error("Send OTP error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Server error" });
+    console.error("Send Login OTP Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+    });
   }
 };
 
-// Verify OTP and login
+/**
+ * VERIFY LOGIN OTP
+ */
 export const verifyLoginOTP = async (req, res) => {
   try {
     const { email, otp } = req.body;
 
+    // Validate input
     if (!email || !otp) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Email and OTP are required" });
+      return res.status(400).json({
+        success: false,
+        message: "Email and OTP are required",
+      });
     }
 
-    // Find OTP
+    // Fetch OTP record (do NOT search by otp because it is hashed)
     const otpRecord = await OTP.findOne({
       email,
-      otp,
       type: "login",
       verified: false,
     });
 
     if (!otpRecord) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid or expired OTP" });
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired OTP",
+      });
     }
 
-    // Check if OTP expired
+    // Check expiry
     if (new Date() > otpRecord.expiresAt) {
       await OTP.deleteOne({ _id: otpRecord._id });
-      return res
-        .status(400)
-        .json({ success: false, message: "OTP has expired" });
+      return res.status(400).json({
+        success: false,
+        message: "OTP has expired",
+      });
+    }
+
+    // Compare entered OTP with hashed OTP
+    const isMatch = await bcrypt.compare(otp, otpRecord.otp);
+    if (!isMatch) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid OTP",
+      });
     }
 
     // Mark OTP as verified
     otpRecord.verified = true;
     await otpRecord.save();
 
-    // Get user
+    // Fetch user
     const user = await User.findOne({ email });
-    if (!user) {
-      return res
-        .status(404)
-        .json({ success: false, message: "User not found" });
-    }
 
     // Generate JWT token
     const photographerId = user._id.toString();
@@ -117,15 +151,15 @@ export const verifyLoginOTP = async (req, res) => {
       { expiresIn: "30d" }
     );
 
-    // Set cookie
+    // Set auth cookie
     res.cookie("token", token, {
       httpOnly: true,
-      secure: true,
-      sameSite: "none",
+      secure: process.env.NODE_ENV === "production",
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
       maxAge: 30 * 24 * 60 * 60 * 1000,
     });
 
-    // Delete used OTP
+    // Delete OTP after successful use
     await OTP.deleteOne({ _id: otpRecord._id });
 
     return res.status(200).json({
@@ -140,118 +174,129 @@ export const verifyLoginOTP = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Verify OTP error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Server error" });
+    console.error("Verify Login OTP Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+    });
   }
 };
 
-// Send OTP for forgot password
+/**
+ * SEND FORGOT PASSWORD OTP
+ */
 export const sendForgotPasswordOTP = async (req, res) => {
   try {
     const { email } = req.body;
 
     if (!email) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Email is required" });
+      return res.status(400).json({
+        success: false,
+        message: "Email is required",
+      });
     }
 
-    // Check if user exists
+    // Do not reveal if user exists (security)
     const user = await User.findOne({ email });
     if (!user) {
-      // Don't reveal if user exists for security
       return res.status(200).json({
         success: true,
         message: "If the email exists, OTP has been sent",
       });
     }
 
-    // Generate OTP
-    const otp = generateOTP();
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+    // Rate limit
+    if (await checkRecentOtp(email, "forgot-password")) {
+      return res.status(429).json({
+        success: false,
+        message: "Please wait before requesting another OTP",
+      });
+    }
 
-    // Delete old OTPs for this email and type
+    const otp = generateOTP();
+    const hashedOTP = await bcrypt.hash(otp, 10);
+
     await OTP.deleteMany({ email, type: "forgot-password" });
 
-    // Save new OTP
     await OTP.create({
       email,
-      otp,
+      otp: hashedOTP,
       type: "forgot-password",
-      expiresAt,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
     });
 
-    // Send OTP via email
-    const emailSent = await sendOTPEmail(email, otp, "forgot-password");
-    
-    if (!emailSent) {
-      return res
-        .status(500)
-        .json({ success: false, message: "Failed to send OTP email" });
-    }
+    await sendOTPEmail(email, otp, "forgot-password");
 
     return res.status(200).json({
       success: true,
       message: "If the email exists, OTP has been sent",
     });
   } catch (error) {
-    console.error("Send forgot password OTP error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Server error" });
+    console.error("Forgot Password OTP Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+    });
   }
 };
 
-// Verify OTP and reset password
+/**
+ * RESET PASSWORD USING OTP
+ */
 export const resetPassword = async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body;
 
     if (!email || !otp || !newPassword) {
-      return res
-        .status(400)
-        .json({ success: false, message: "All fields are required" });
+      return res.status(400).json({
+        success: false,
+        message: "All fields are required",
+      });
     }
 
     if (newPassword.length < 6) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Password must be at least 6 characters" });
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 6 characters",
+      });
     }
 
-    // Find OTP
     const otpRecord = await OTP.findOne({
       email,
-      otp,
       type: "forgot-password",
       verified: false,
     });
 
     if (!otpRecord) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid or expired OTP" });
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired OTP",
+      });
     }
 
-    // Check if OTP expired
     if (new Date() > otpRecord.expiresAt) {
       await OTP.deleteOne({ _id: otpRecord._id });
-      return res
-        .status(400)
-        .json({ success: false, message: "OTP has expired" });
+      return res.status(400).json({
+        success: false,
+        message: "OTP has expired",
+      });
     }
 
-    // Mark OTP as verified
-    otpRecord.verified = true;
-    await otpRecord.save();
+    const isMatch = await bcrypt.compare(otp, otpRecord.otp);
+    if (!isMatch) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid OTP",
+      });
+    }
 
-    // Update user password
+    // Hash and update new password
     const hashedPassword = await bcrypt.hash(newPassword, 12);
     await User.updateOne({ email }, { password: hashedPassword });
 
-    // Delete used OTP
+    // Mark OTP used
+    otpRecord.verified = true;
+    await otpRecord.save();
     await OTP.deleteOne({ _id: otpRecord._id });
 
     return res.status(200).json({
@@ -259,10 +304,10 @@ export const resetPassword = async (req, res) => {
       message: "Password reset successful",
     });
   } catch (error) {
-    console.error("Reset password error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Server error" });
+    console.error("Reset Password Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+    });
   }
 };
-

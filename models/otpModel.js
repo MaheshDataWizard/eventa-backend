@@ -6,6 +6,8 @@ const otpSchema = new mongoose.Schema(
       type: String,
       required: true,
       index: true,
+      lowercase: true,
+      trim: true,
     },
     otp: {
       type: String,
@@ -19,7 +21,6 @@ const otpSchema = new mongoose.Schema(
     expiresAt: {
       type: Date,
       required: true,
-      index: { expireAfterSeconds: 0 }, // Auto-delete expired OTPs
     },
     verified: {
       type: Boolean,
@@ -29,9 +30,11 @@ const otpSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Index for faster lookups
+// Fast lookups
 otpSchema.index({ email: 1, type: 1, verified: 1 });
+
+// TTL auto-delete expired OTPs
+otpSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const OTP = mongoose.models.OTP || mongoose.model("OTP", otpSchema);
 export default OTP;
-
