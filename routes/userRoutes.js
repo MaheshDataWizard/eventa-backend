@@ -5,6 +5,8 @@ import {
   verifyLoginOTP,
   sendForgotPasswordOTP,
   resetPassword,
+  sendSignupOTP,
+  verifySignupOTP,
 } from "../controllers/otpController.js";
 import { apiAuth } from "../middleware/auth.js";
 
@@ -19,6 +21,12 @@ userRouter.post("/send-login-otp", sendLoginOTP);
 userRouter.post("/verify-login-otp", verifyLoginOTP);
 userRouter.post("/send-forgot-password-otp", sendForgotPasswordOTP);
 userRouter.post("/reset-password", resetPassword);
+
+//Sign OTP
+// userRoutes.js
+userRouter.post("/send-signup-otp", sendSignupOTP);
+userRouter.post("/verify-signup-otp", verifySignupOTP);
+
 
 // Profile and logout
 userRouter.get("/profile", apiAuth, getProfile);

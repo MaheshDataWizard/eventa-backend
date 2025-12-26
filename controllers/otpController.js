@@ -311,3 +311,130 @@ export const resetPassword = async (req, res) => {
     });
   }
 };
+
+// Prevent OTP spam (1 OTP / minute)
+const isOtpRecentlySent = async (email, type) => {
+  return await OTP.findOne({
+    email,
+    type,
+    createdAt: { $gt: new Date(Date.now() - 60 * 1000) },
+  });
+};
+
+/* ----------------------- SIGNUP OTP ----------------------- */
+
+/**
+ * STEP 1: Send Signup OTP
+ */
+export const sendSignupOTP = async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    if (!email)
+      return res.status(400).json({ success: false, message: "Email required" });
+
+    // Prevent duplicate accounts
+    const existingUser = await User.findOne({ email });
+    if (existingUser)
+      return res.status(400).json({ success: false, message: "Email already registered" });
+
+    // Rate limit
+    if (await isOtpRecentlySent(email, "signup"))
+      return res.status(429).json({ success: false, message: "Please wait before retrying" });
+
+    const otp = generateOTP();
+    const hashedOtp = await bcrypt.hash(otp, 10);
+
+    await OTP.deleteMany({ email, type: "signup" });
+
+    await OTP.create({
+      email,
+      otp: hashedOtp,
+      type: "signup",
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+    });
+
+    await sendOTPEmail(email, otp, "signup");
+
+    res.status(200).json({ success: true, message: "OTP sent to email" });
+  } catch (err) {
+    console.error("Signup OTP Error:", err);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+/**
+ * STEP 2: Verify OTP & Create User
+ */
+export const verifySignupOTP = async (req, res) => {
+  try {
+    const { name, email, phone, password, role, otp } = req.body;
+
+    console.log(email, " ",name, email, phone, password, role, otp)
+    if (!email || !otp || !password || !name)
+      return res.status(400).json({ success: false, message: "Missing fields" });
+
+    const otpRecord = await OTP.findOne({
+      email,
+      type: "signup",
+      verified: false,
+    });
+
+    if (!otpRecord)
+      return res.status(400).json({ success: false, message: "Invalid or expired OTP" });
+
+    if (new Date() > otpRecord.expiresAt) {
+      await OTP.deleteOne({ _id: otpRecord._id });
+      return res.status(400).json({ success: false, message: "OTP expired" });
+    }
+
+    const isValid = await bcrypt.compare(otp, otpRecord.otp);
+    if (!isValid)
+      return res.status(400).json({ success: false, message: "Invalid OTP" });
+
+    otpRecord.verified = true;
+    await otpRecord.save();
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+
+    const user = await User.create({
+      name,
+      email,
+      phone,
+      password: hashedPassword,
+      role: role || "photographer",
+    });
+
+    const photographerId = user._id.toString();
+
+    const token = jwt.sign(
+      { id: user._id, photographerId, role: user.role },
+      process.env.JWT_SECRET_KEY,
+      { expiresIn: "30d" }
+    );
+
+    res.cookie("token", token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+
+    await OTP.deleteMany({ email, type: "signup" });
+
+    res.status(201).json({
+      success: true,
+      message: "Account created",
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        photographerId,
+        role: user.role,
+      },
+    });
+  } catch (err) {
+    console.error("Verify Signup OTP Error:", err);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
