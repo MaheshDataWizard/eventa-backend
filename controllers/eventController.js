@@ -7,7 +7,15 @@ dotenv.config();
 
 export const createEvent = async (req, res) => {
   try {
-    const { eventName, eventDate, location, description, upiId } = req.body;
+    const {
+      eventName,
+      eventDate,
+      location,
+      description,
+      upiId,
+      isPublic = false,
+    } = req.body; 
+
     const photographerId = req.user.id;
 
     if (!eventName || !upiId) {
@@ -38,6 +46,7 @@ export const createEvent = async (req, res) => {
       location,
       description,
       upiId,
+      isPublic
     });
 
     return res.status(201).json({
@@ -158,7 +167,9 @@ export const deleteEvent = async (req, res) => {
 
         try {
           await r2.send(deleteCommand);
-          console.log(`Deleted ${batch.length} objects from R2 for event ${eventId}`);
+          console.log(
+            `Deleted ${batch.length} objects from R2 for event ${eventId}`
+          );
         } catch (deleteError) {
           console.error(`Error deleting batch from R2:`, deleteError);
           // Continue with database cleanup even if R2 deletion partially fails
@@ -168,7 +179,9 @@ export const deleteEvent = async (req, res) => {
 
     // 3. Delete all Image records from database
     const deleteImagesResult = await Image.deleteMany({ eventId: event._id });
-    console.log(`Deleted ${deleteImagesResult.deletedCount} image records from database`);
+    console.log(
+      `Deleted ${deleteImagesResult.deletedCount} image records from database`
+    );
 
     // 4. Delete the Event record
     await Event.findByIdAndDelete(eventId);
@@ -184,6 +197,44 @@ export const deleteEvent = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Server error while deleting event",
+    });
+  }
+};
+
+// ✅ NEW: Add toggle visibility endpoint
+export const toggleEventVisibility = async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const photographerId = req.user.id;
+
+    const event = await Event.findById(eventId);
+    if (!event) {
+      return res.status(404).json({
+        success: false,
+        message: "Event not found",
+      });
+    }
+
+    if (event.photographerId.toString() !== photographerId) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied",
+      });
+    }
+
+    event.isPublic = !event.isPublic;
+    await event.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Event ${event.isPublic ? 'made public' : 'made private'}`,
+      isPublic: event.isPublic,
+    });
+  } catch (error) {
+    console.error("Toggle visibility error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
     });
   }
 };
