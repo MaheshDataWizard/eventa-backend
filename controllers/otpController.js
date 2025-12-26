@@ -1,10 +1,10 @@
-// Import required models and libraries
 import OTP from "../models/otpModel.js";
 import User from "../models/userModel.js";
 import { sendOTPEmail } from "../utils/emailService.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
-
+import Event from "../models/eventModel.js";
+import Image from "../models/Image.js";
 /**
  * Generate a 6-digit numeric OTP as string
  */
@@ -435,6 +435,88 @@ export const verifySignupOTP = async (req, res) => {
     });
   } catch (err) {
     console.error("Verify Signup OTP Error:", err);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+
+export const sendDeleteOTP = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    
+    // Fetch email from DB
+    const user = await User.findById(userId).select('email');
+    const email = user?.email;
+    
+    if (!email) {
+      return res.status(400).json({ message: "User email not found" });
+    }
+    
+    // Clean old delete OTPs
+    await OTP.deleteMany({ email, type: 'delete-profile', verified: false });
+    
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    
+    const savedOtp = await OTP.create({
+      email,
+      otp,
+      type: 'delete-profile',
+      expiresAt,
+      verified: false
+    });
+    
+    await sendOTPEmail(email, otp, 'delete-profile');
+    
+    res.json({ 
+      success: true, 
+      message: "Delete OTP sent to your email" 
+    });
+  } catch (error) {
+    console.error('sendDeleteOTP error:', error);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+export const verifyDeleteOTP = async (req, res) => {
+  try {
+    const { otp } = req.body;
+    const userId = req.user.id;
+    
+    // Fetch email from DB
+    const user = await User.findById(userId).select('email');
+    const email = user?.email;
+    
+    if (!email) {
+      return res.status(400).json({ message: "User email not found" });
+    }
+    
+    const deleteOtp = await OTP.findOne({
+      email,
+      type: 'delete-profile',
+      otp,
+      verified: false,
+      expiresAt: { $gt: new Date() }
+    });
+    
+    if (!deleteOtp) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "Invalid or expired OTP" 
+      });
+    }
+    
+    // Mark OTP as verified
+    await OTP.findByIdAndUpdate(deleteOtp._id, { verified: true });
+    
+    // CASCADE DELETE
+    await Event.deleteMany({ userId });
+    await Image.deleteMany({ photographerId: userId });
+    await User.findByIdAndDelete(userId);
+    
+    res.json({ success: true, message: "Profile deleted permanently" });
+  } catch (error) {
+    console.error('verifyDeleteOTP error:', error);
     res.status(500).json({ success: false, message: "Server error" });
   }
 };
