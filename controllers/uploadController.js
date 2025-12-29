@@ -1,9 +1,9 @@
-// controllers/uploadController.js - Direct-to-R2 upload system
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { r2 } from "../config/r2Client.js";
 import Event from "../models/eventModel.js";
 import Image from "../models/Image.js";
+import { extractEmbeddingFromUrl } from "../utils/faceService.js";
 
 // Generate signed URLs for direct R2 upload
 export const generateUploadUrls = async (req, res) => {
@@ -14,14 +14,14 @@ export const generateUploadUrls = async (req, res) => {
     if (!eventId || !files || !Array.isArray(files) || files.length === 0) {
       return res.status(400).json({
         success: false,
-        message: "Event ID and files array required"
+        message: "Event ID and files array required",
       });
     }
 
     if (files.length > 1000) {
       return res.status(400).json({
         success: false,
-        message: "Maximum 1000 files per batch"
+        message: "Maximum 1000 files per batch",
       });
     }
 
@@ -30,22 +30,25 @@ export const generateUploadUrls = async (req, res) => {
       if (!file.name || !file.size || !file.type) {
         return res.status(400).json({
           success: false,
-          message: "Each file must have name, size, and type"
+          message: "Each file must have name, size, and type",
         });
       }
 
-      if (!file.type.startsWith('image/')) {
+      if (!file.type.startsWith("image/")) {
         return res.status(400).json({
           success: false,
-          message: `Invalid file type: ${file.type}. Only images allowed.`
+          message: `Invalid file type: ${file.type}. Only images allowed.`,
         });
       }
 
-      const maxSize = parseInt(process.env.MAX_FILE_SIZE_MB || '50') * 1024 * 1024;
+      const maxSize =
+        parseInt(process.env.MAX_FILE_SIZE_MB || "50") * 1024 * 1024;
       if (file.size > maxSize) {
         return res.status(400).json({
           success: false,
-          message: `File ${file.name} exceeds maximum size of ${process.env.MAX_FILE_SIZE_MB || '50'}MB`
+          message: `File ${file.name} exceeds maximum size of ${
+            process.env.MAX_FILE_SIZE_MB || "50"
+          }MB`,
         });
       }
     }
@@ -55,19 +58,21 @@ export const generateUploadUrls = async (req, res) => {
     if (!event) {
       return res.status(404).json({
         success: false,
-        message: "Event not found"
+        message: "Event not found",
       });
     }
 
     if (event.photographerId.toString() !== photographerId) {
       return res.status(403).json({
         success: false,
-        message: "Access denied. You are not assigned to this event."
+        message: "Access denied. You are not assigned to this event.",
       });
     }
 
     const bucketName = process.env.R2_BUCKET_NAME;
-    const cdnBaseUrl = process.env.R2_CDN_URL || `https://${bucketName}.r2.cloudflarestorage.com`;
+    const cdnBaseUrl =
+      process.env.R2_CDN_URL ||
+      `https://${bucketName}.r2.cloudflarestorage.com`;
     const r2Folder = event._id.toString();
     const uploadUrls = [];
     const imageRecords = [];
@@ -85,11 +90,11 @@ export const generateUploadUrls = async (req, res) => {
         ContentType: file.type,
         ContentLength: file.size,
         // Add cache control for CDN
-        CacheControl: 'max-age=31536000', // 1 year
+        CacheControl: "max-age=31536000", // 1 year
       });
 
       const signedUrl = await getSignedUrl(r2, command, {
-        expiresIn: parseInt(process.env.SIGNED_URL_EXPIRY || '3600') // 1 hour default
+        expiresIn: parseInt(process.env.SIGNED_URL_EXPIRY || "3600"), // 1 hour default
       });
 
       // Create image record in database
@@ -103,7 +108,7 @@ export const generateUploadUrls = async (req, res) => {
         r2Key: key,
         r2Url: `https://${bucketName}.r2.cloudflarestorage.com/${key}`,
         cdnUrl: `${cdnBaseUrl}/${key}`,
-        uploadStatus: 'pending'
+        uploadStatus: "pending",
       });
 
       await imageRecord.save();
@@ -113,7 +118,7 @@ export const generateUploadUrls = async (req, res) => {
         id: imageRecord._id,
         signedUrl,
         publicUrl: imageRecord.cdnUrl,
-        key
+        key,
       });
     }
 
@@ -123,16 +128,15 @@ export const generateUploadUrls = async (req, res) => {
       data: {
         eventId,
         uploadUrls,
-        expiresIn: parseInt(process.env.SIGNED_URL_EXPIRY || '3600')
-      }
+        expiresIn: parseInt(process.env.SIGNED_URL_EXPIRY || "3600"),
+      },
     });
-
   } catch (error) {
     console.error("Error generating upload URLs:", error);
     return res.status(500).json({
       success: false,
       message: "Failed to generate upload URLs",
-      error: error.message
+      error: error.message,
     });
   }
 };
@@ -146,7 +150,7 @@ export const confirmUploads = async (req, res) => {
     if (!uploadResults || !Array.isArray(uploadResults)) {
       return res.status(400).json({
         success: false,
-        message: "uploadResults array required"
+        message: "uploadResults array required",
       });
     }
 
@@ -162,7 +166,7 @@ export const confirmUploads = async (req, res) => {
           results.push({
             id: result.id,
             success: false,
-            error: "Image record not found"
+            error: "Image record not found",
           });
           failCount++;
           continue;
@@ -173,7 +177,7 @@ export const confirmUploads = async (req, res) => {
           results.push({
             id: result.id,
             success: false,
-            error: "Access denied"
+            error: "Access denied",
           });
           failCount++;
           continue;
@@ -182,15 +186,25 @@ export const confirmUploads = async (req, res) => {
         if (result.success) {
           await image.markCompleted();
 
+          try {
+            const embedding = await extractEmbeddingFromUrl(image.cdnUrl);
+
+            image.faces = [{ embedding }];
+            image.faceProcessed = true;
+            await image.save();
+          } catch (err) {
+            console.warn("Face processing failed:", err.message);
+          }
+
           // Update event photo count
           await Event.findByIdAndUpdate(image.eventId, {
-            $inc: { photosCount: 1 }
+            $inc: { photosCount: 1 },
           });
 
           results.push({
             id: result.id,
             success: true,
-            publicUrl: image.cdnUrl
+            publicUrl: image.cdnUrl,
           });
           successCount++;
         } else {
@@ -198,7 +212,7 @@ export const confirmUploads = async (req, res) => {
           results.push({
             id: result.id,
             success: false,
-            error: result.error || "Upload failed"
+            error: result.error || "Upload failed",
           });
           failCount++;
         }
@@ -207,7 +221,7 @@ export const confirmUploads = async (req, res) => {
         results.push({
           id: result.id,
           success: false,
-          error: "Internal error processing result"
+          error: "Internal error processing result",
         });
         failCount++;
       }
@@ -221,17 +235,16 @@ export const confirmUploads = async (req, res) => {
         summary: {
           total: uploadResults.length,
           successful: successCount,
-          failed: failCount
-        }
-      }
+          failed: failCount,
+        },
+      },
     });
-
   } catch (error) {
     console.error("Error confirming uploads:", error);
     return res.status(500).json({
       success: false,
       message: "Failed to confirm uploads",
-      error: error.message
+      error: error.message,
     });
   }
 };
@@ -247,7 +260,7 @@ export const getUploadStatus = async (req, res) => {
     if (!event || event.photographerId.toString() !== photographerId) {
       return res.status(403).json({
         success: false,
-        message: "Access denied"
+        message: "Access denied",
       });
     }
 
@@ -258,16 +271,15 @@ export const getUploadStatus = async (req, res) => {
       data: {
         eventId,
         stats,
-        totalPhotos: event.photosCount
-      }
+        totalPhotos: event.photosCount,
+      },
     });
-
   } catch (error) {
     console.error("Error getting upload status:", error);
     return res.status(500).json({
       success: false,
       message: "Failed to get upload status",
-      error: error.message
+      error: error.message,
     });
   }
 };

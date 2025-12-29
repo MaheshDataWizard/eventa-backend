@@ -59,6 +59,19 @@ const imageSchema = new mongoose.Schema({
   },
   lastError: {
     type: String
+  },
+   faces: [
+    {
+      embedding: {
+        type: [Number], 
+        required: true
+      }
+    }
+  ],
+  faceProcessed: {
+    type: Boolean,
+    default: false,
+    index: true
   }
 }, {
   timestamps: true,

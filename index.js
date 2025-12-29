@@ -1,4 +1,3 @@
-// server.js - FIXED VERSION (TOP)
 import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
@@ -11,6 +10,9 @@ import eventRouter from "./routes/eventRoutes.js";
 import publicRouter from "./routes/publicRoutes.js";
 import paymentRouter from "./routes/paymentRoutes.js";
 import downloadRoute from "./routes/downloadRoutes.js";
+import faceRouter from "./routes/faceRoutes.js";
+import fileUpload from "express-fileupload";
+
 dotenv.config();
 connectDB();
 
@@ -23,14 +25,10 @@ app.use(
   })
 );
 
-
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
-
-// Routes
-app.get("/", (req, res) => {
-  res.send("Bhai Its Working");
-});
+app.use(fileUpload());
 
 app.use("/api/user", userRouter);
 app.use("/api/events", eventRouter);
@@ -39,7 +37,6 @@ app.use("/api/images", imageRouter);
 app.use("/api/public", publicRouter);
 app.use("/api/payment", paymentRouter);
 app.use("/api/download", downloadRoute);
+app.use("/api/faces", faceRouter);
 
-app.listen(process.env.PORT, () => {
-  // Server started
-});
+app.listen(process.env.PORT, () => {});
