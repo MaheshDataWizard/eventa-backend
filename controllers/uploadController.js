@@ -137,91 +137,80 @@ export const generateUploadUrls = async (req, res) => {
   }
 };
 
-// Confirm successful uploads and update metadata
 export const confirmUploads = async (req, res) => {
   try {
     const { uploadResults } = req.body;
     const photographerId = req.user.id;
 
-    if (!uploadResults || !Array.isArray(uploadResults)) {
-      return res.status(400).json({
-        success: false,
-        message: "uploadResults array required"
-      });
+    if (!uploadResults?.length) {
+      return res.status(400).json({ success: false, message: "uploadResults array required" });
     }
 
-    const results = [];
-    let successCount = 0;
-    let failCount = 0;
-
-    for (const result of uploadResults) {
-      try {
-        const image = await Image.findById(result.id);
-
-        if (!image) {
-          results.push({
-            id: result.id,
-            success: false,
-            error: "Image record not found"
-          });
-          failCount++;
-          continue;
-        }
-
-        // Verify ownership
-        if (image.photographerId.toString() !== photographerId) {
-          results.push({
-            id: result.id,
-            success: false,
-            error: "Access denied"
-          });
-          failCount++;
-          continue;
-        }
-
-        if (result.success) {
-          await image.markCompleted();
-
-          // Update event photo count
-          await Event.findByIdAndUpdate(image.eventId, {
-            $inc: { photosCount: 1 }
-          });
-
-          results.push({
-            id: result.id,
-            success: true,
-            publicUrl: image.cdnUrl
-          });
-          successCount++;
-        } else {
-          await image.markFailed(result.error || "Upload failed");
-          results.push({
-            id: result.id,
-            success: false,
-            error: result.error || "Upload failed"
-          });
-          failCount++;
-        }
-      } catch (err) {
-        console.error(`Error processing upload result for ${result.id}:`, err);
-        results.push({
-          id: result.id,
-          success: false,
-          error: "Internal error processing result"
-        });
-        failCount++;
+    // 1. Process ALL images in parallel, collect metrics
+    const processPromises = uploadResults.map(async (result) => {
+      const image = await Image.findById(result.id);
+      
+      if (!image || image.photographerId.toString() !== photographerId) {
+        return { id: result.id, success: false, error: "Image not found or access denied" };
       }
-    }
+
+      if (result.success) {
+        await image.markCompleted();
+        return { 
+          id: result.id, 
+          success: true, 
+          publicUrl: image.cdnUrl,
+          eventId: image.eventId,
+          size: image.size || 0  // Assuming image has size field
+        };
+      } else {
+        await image.markFailed(result.error || "Upload failed");
+        return { id: result.id, success: false, error: result.error || "Upload failed" };
+      }
+    });
+
+    const results = await Promise.all(processPromises);
+    
+    // 2. Calculate totals and group by eventId (if multiple events)
+    const eventMetrics = {};
+    let totalSuccess = 0;
+    let totalFail = 0;
+
+    results.forEach((result) => {
+      if (result.success) {
+        totalSuccess++;
+        const eventId = result.eventId;
+        eventMetrics[eventId] = eventMetrics[eventId] || { photosCount: 0, totalSizeInBytes: 0 };
+        eventMetrics[eventId].photosCount += 1;
+        eventMetrics[eventId].totalSizeInBytes += result.size;
+      } else {
+        totalFail++;
+      }
+    });
+
+    // 3. SINGLE BATCH UPDATE - One write per unique event
+    const eventUpdatePromises = Object.entries(eventMetrics).map(async ([eventId, metrics]) => {
+      const totalSizeInGB = metrics.totalSizeInBytes / (1024 ** 3);
+      return Event.findByIdAndUpdate(eventId, {
+        $inc: { 
+          photosCount: metrics.photosCount, 
+          totalEventSize: totalSizeInGB 
+        }
+      });
+    });
+
+    await Promise.all(eventUpdatePromises);  // Parallel event updates [web:15]
 
     return res.status(200).json({
       success: true,
-      message: `Processed ${uploadResults.length} uploads: ${successCount} successful, ${failCount} failed`,
+      message: `Processed ${uploadResults.length} uploads: ${totalSuccess} successful, ${totalFail} failed`,
       data: {
         results,
         summary: {
           total: uploadResults.length,
-          successful: successCount,
-          failed: failCount
+          successful: totalSuccess,
+          failed: totalFail,
+          eventsUpdated: Object.keys(eventMetrics).length
         }
       }
     });

@@ -2,8 +2,6 @@ import Event from "../models/eventModel.js";
 import Image from "../models/Image.js";
 import { ListObjectsV2Command, DeleteObjectsCommand } from "@aws-sdk/client-s3";
 import { r2 } from "../config/r2Client.js";
-import dotenv from "dotenv";
-dotenv.config();
 
 export const createEvent = async (req, res) => {
   try {
@@ -59,6 +57,7 @@ export const createEvent = async (req, res) => {
         shareUrl: `${process.env.FRONTEND_URL}/event/${newEvent.shareCode}`, // Dynamic!
         eventName: newEvent.eventName,
         photosCount: newEvent.photosCount,
+        totalEventSize: newEvent.totalEventSize,
         isPublic: newEvent.isPublic,
         upiId: newEvent.upiId,
       },
@@ -86,7 +85,7 @@ export const getEvents = async (req, res) => {
     const events = await Event.find({ photographerId })
       .sort({ createdAt: -1 })
       .select(
-        "id eventName eventDate location photosCount isPublic shareCode "
+        "id eventName eventDate location photosCount isPublic shareCode totalEventSize"
       );
 
     return res.status(200).json({
@@ -98,6 +97,7 @@ export const getEvents = async (req, res) => {
         eventDate: event.eventDate,
         location: event.location,
         photosCount: event.photosCount,
+        totalEventSize: event.totalEventSize,
         isPublic: event.isPublic,
         shareCode: event.shareCode,
       })),
