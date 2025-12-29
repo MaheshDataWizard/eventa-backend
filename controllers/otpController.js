@@ -370,7 +370,6 @@ export const verifySignupOTP = async (req, res) => {
   try {
     const { name, email, phone, password, role, otp } = req.body;
 
-    console.log(email, " ",name, email, phone, password, role, otp)
     if (!email || !otp || !password || !name)
       return res.status(400).json({ success: false, message: "Missing fields" });
 
