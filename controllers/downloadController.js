@@ -1,9 +1,6 @@
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { r2 } from "../config/r2Client.js";
-import dotenv from "dotenv";
-dotenv.config();
-
 
 export const downloadSinglePhoto = async (req, res) => {
   try {

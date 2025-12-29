@@ -1,11 +1,3 @@
-import axios from "axios";
-import crypto from "crypto";
-import dotenv from "dotenv";
-dotenv.config();
-
-import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { r2 } from "../config/r2Client.js";
 import Event from "../models/eventModel.js";
 import Payment from "../models/paymentModel.js";
 
