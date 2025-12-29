@@ -167,21 +167,15 @@ export const deleteEvent = async (req, res) => {
 
         try {
           await r2.send(deleteCommand);
-          console.log(
-            `Deleted ${batch.length} objects from R2 for event ${eventId}`
-          );
         } catch (deleteError) {
           console.error(`Error deleting batch from R2:`, deleteError);
-          // Continue with database cleanup even if R2 deletion partially fails
         }
       }
     }
 
     // 3. Delete all Image records from database
     const deleteImagesResult = await Image.deleteMany({ eventId: event._id });
-    console.log(
-      `Deleted ${deleteImagesResult.deletedCount} image records from database`
-    );
+
 
     // 4. Delete the Event record
     await Event.findByIdAndDelete(eventId);
