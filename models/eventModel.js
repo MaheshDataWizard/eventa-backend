@@ -5,8 +5,7 @@ const eventSchema = new mongoose.Schema({
   eventName: { type: String, required: true },
   eventDate: { type: Date },
   location: { type: String },
-  description: { type: String },
-  upiId: { type: String, required: true }, 
+  description: { type: String }, 
   shareCode: { 
     type: String, 
     unique: true, 

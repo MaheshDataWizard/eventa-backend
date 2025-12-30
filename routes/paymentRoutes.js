@@ -1,15 +1,11 @@
 import express from "express";
-import { createPaymentOrder, getPaymentStatus, getEarnings } from "../controllers/paymentController.js";
+import { createPaymentOrder, getPaymentStatus } from "../controllers/paymentController.js";
+import { phonepeWebhook } from "../controllers/paymentWebhookController.js";
 
-const paymentRouter = express.Router();
+const router = express.Router();
 
-// POST /api/payment/create-order → initiate payment
-paymentRouter.post("/create-order", createPaymentOrder);
+router.post("/create-order", createPaymentOrder);
+router.get("/status/:merchantTransactionId", getPaymentStatus);
+router.post("/phonepe/webhook", phonepeWebhook);
 
-// GET /api/payment/status/:merchantTransactionId → check payment status
-paymentRouter.get("/status/:merchantTransactionId", getPaymentStatus);
-
-// GET /api/payment/earnings → get earnings for photographer
-paymentRouter.get("/earnings", getEarnings);
-
-export default paymentRouter;
+export default router;

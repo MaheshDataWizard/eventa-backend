@@ -10,16 +10,15 @@ export const createEvent = async (req, res) => {
       eventDate,
       location,
       description,
-      upiId,
       isPublic = false,
     } = req.body; 
 
     const photographerId = req.user.id;
 
-    if (!eventName || !upiId) {
+    if (!eventName || !location) {
       return res.status(400).json({
         success: false,
-        message: "Event name and UPI ID required",
+        message: "Event name and Location required",
       });
     }
 
@@ -43,7 +42,6 @@ export const createEvent = async (req, res) => {
       eventDate,
       location,
       description,
-      upiId,
       isPublic
     });
 
@@ -59,7 +57,6 @@ export const createEvent = async (req, res) => {
         photosCount: newEvent.photosCount,
         totalEventSize: newEvent.totalEventSize,
         isPublic: newEvent.isPublic,
-        upiId: newEvent.upiId,
       },
     });
   } catch (error) {

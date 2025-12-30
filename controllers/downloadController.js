@@ -2,6 +2,34 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { r2 } from "../config/r2Client.js";
 
+import Payment from "../models/paymentModel.js";
+
+export const downloadAfterPayment = async (req, res) => {
+  const { merchantTransactionId } = req.query;
+
+  const payment = await Payment.findOne({
+    merchantTransactionId,
+    status: "COMPLETED"
+  });
+
+  if (!payment) {
+    return res.status(403).json({ success: false, message: "Payment not verified" });
+  }
+
+  const urls = await Promise.all(
+    payment.photoKeys.map(async (key) => {
+      const command = new GetObjectCommand({
+        Bucket: process.env.R2_BUCKET_NAME,
+        Key: key
+      });
+      const signedUrl = await getSignedUrl(r2, command, { expiresIn: 900 });
+      return { key, url: signedUrl };
+    })
+  );
+
+  res.json({ success: true, urls });
+};
+
 export const downloadSinglePhoto = async (req, res) => {
   try {
     const { photoKey } = req.params;
