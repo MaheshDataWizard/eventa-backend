@@ -2,6 +2,8 @@ import Event from "../models/eventModel.js";
 import Payment from "../models/paymentModel.js";
 import crypto from "crypto";
 import axios from "axios";
+import mongoose from "mongoose";
+
 
 export const createPaymentOrder = async (req, res) => {
   try {
@@ -78,4 +80,85 @@ export const getPaymentStatus = async (req, res) => {
     success: true,
     status: payment.status // PENDING | COMPLETED | FAILED
   });
+};
+
+export const getEarnings = async (req, res) => {
+  try {
+    const photographerId = req.user.id;
+
+    const earnings = await Payment.aggregate([
+      {
+        $match: {
+          photographerId: new mongoose.Types.ObjectId(photographerId),
+          status: "COMPLETED",
+        },
+      },
+      {
+        $group: {
+          _id: "$eventId",
+          totalAmount: { $sum: "$amount" },
+          paymentCount: { $sum: 1 },
+          imagesDownloaded: { $sum: "$imagesCount" },
+          lastPaymentDate: { $max: "$completedAt" },
+        },
+      },
+      {
+        $lookup: {
+          from: "events",
+          localField: "_id",
+          foreignField: "_id",
+          as: "event",
+        },
+      },
+      { $unwind: "$event" },
+      {
+        $project: {
+          eventId: "$_id",
+          eventName: "$event.eventName",
+          totalAmount: 1,
+          paymentCount: 1,
+          imagesDownloaded: 1,
+          lastPaymentDate: 1,
+        },
+      },
+      { $sort: { lastPaymentDate: -1 } },
+    ]);
+
+    const totals = await Payment.aggregate([
+      {
+        $match: {
+          photographerId: new mongoose.Types.ObjectId(photographerId),
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalEarnings: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "COMPLETED"] }, "$amount", 0],
+            },
+          },
+          totalPayments: {
+            $sum: { $cond: [{ $eq: ["$status", "COMPLETED"] }, 1, 0] },
+          },
+          totalFailedPayments: {
+            $sum: { $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0] },
+          },
+          totalImagesDownloaded: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "COMPLETED"] }, "$imagesCount", 0],
+            },
+          },
+        },
+      },
+    ]);
+
+    res.json({
+      success: true,
+      earnings,
+      ...totals[0],
+    });
+  } catch {
+    res.status(500).json({ success: false });
+  }
 };

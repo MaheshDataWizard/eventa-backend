@@ -51,8 +51,16 @@ export const phonepeWebhook = async (req, res) => {
     if (state === "COMPLETED") {
       payment.status = "COMPLETED";
       payment.completedAt = new Date();
+      payment.payerName =
+        payload.data.paymentInstrument?.accountHolderName || null;
+      payment.transactionId = payload.data.transactionId;
+      payment.responseCode = payload.data.responseCode;
+      payment.instrumentType = payload.data.paymentInstrument?.type;
+      payment.utr = payload.data.paymentInstrument?.utr;
+      payment.imagesCount = payment.photoKeys.length;
     } else if (state === "FAILED") {
       payment.status = "FAILED";
+      payment.responseCode = payload.data.responseCode;
     } else {
       // PENDING or unknown state → keep as PENDING
       payment.status = "PENDING";
