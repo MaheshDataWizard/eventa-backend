@@ -1,6 +1,6 @@
 import OTP from "../models/otpModel.js";
 import User from "../models/userModel.js";
-import { sendOTPEmail } from "../utils/emailService.js";
+import { sendOTPEmail } from "../services/emailService.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import Event from "../models/eventModel.js";

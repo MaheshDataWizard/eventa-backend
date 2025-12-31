@@ -2,12 +2,15 @@ import express from "express";
 import { createPaymentOrder, getEarnings, getPaymentStatus } from "../controllers/paymentController.js";
 import { phonepeWebhook } from "../controllers/paymentWebhookController.js";
 import { apiAuth, photographerAuth } from "../middleware/auth.js";
+import { getPaymentConfig, savePaymentConfig } from "../controllers/paymentConfigController.js";
 
-const router = express.Router();
+const paymentRouter = express.Router();
 
-router.post("/create-order", createPaymentOrder);
-router.get("/status/:merchantTransactionId", getPaymentStatus);
-router.post("/phonepe/webhook", phonepeWebhook);
-router.get("/earnings", apiAuth, photographerAuth, getEarnings);
+paymentRouter.post("/create-order", createPaymentOrder);
+paymentRouter.get("/status/:merchantTransactionId", getPaymentStatus);
+paymentRouter.post("/phonepe/webhook", phonepeWebhook);
+paymentRouter.get("/earnings", apiAuth, photographerAuth, getEarnings);
+paymentRouter.post('/payment-config', apiAuth, photographerAuth, savePaymentConfig);
+paymentRouter.get('/payment-config', apiAuth, photographerAuth, getPaymentConfig);
 
-export default router;
+export default paymentRouter;
