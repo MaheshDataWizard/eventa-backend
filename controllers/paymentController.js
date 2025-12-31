@@ -123,7 +123,7 @@ export const getEarnings = async (req, res) => {
       },
       { $sort: { lastPaymentDate: -1 } },
     ]);
-
+// Added comment
     const totals = await Payment.aggregate([
       {
         $match: {
