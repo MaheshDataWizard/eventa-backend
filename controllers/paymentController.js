@@ -1,134 +1,164 @@
-import axios from "axios";
-import crypto from "crypto";
-import dotenv from "dotenv";
-dotenv.config();
-
-import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { r2 } from "../config/r2Client.js";
 import Event from "../models/eventModel.js";
 import Payment from "../models/paymentModel.js";
+import crypto from "crypto";
+import axios from "axios";
+import mongoose from "mongoose";
+
 
 export const createPaymentOrder = async (req, res) => {
   try {
     const { amount, photoKeys, eventShareCode, paymentMethod } = req.body;
 
-    const event = await Event.findOne({ shareCode: eventShareCode }).populate("photographerId", "name");
+    if (!amount || amount <= 0 || !photoKeys?.length) {
+      return res.status(400).json({ success: false, message: "Invalid payment data" });
+    }
 
-    if (!event || !event.isPublic) {
+    const event = await Event.findOne({ shareCode: eventShareCode, isPublic: true });
+    if (!event) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
 
-    if (!event.upiId) {
-      return res.status(400).json({ success: false, message: "UPI ID not set for this event" });
-    }
+    const merchantTransactionId = `MT_${Date.now()}`;
 
-    const merchantTransactionId = `txn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
-    // Create payment record
-    const payment = new Payment({
+    await Payment.create({
       merchantTransactionId,
       eventId: event._id,
-      photographerId: event.photographerId._id,
+      photographerId: event.photographerId,
       amount,
       photoKeys,
       paymentMethod,
-      status: 'PENDING'
+      status: "PENDING",
     });
 
-    await payment.save();
+    const payload = {
+      merchantId: process.env.PHONEPE_MERCHANT_ID,
+      merchantTransactionId,
+      merchantUserId: "guest-user",
+      amount: amount * 100,
+      redirectUrl: `${process.env.PHONEPE_REDIRECT_URL}?txn=${merchantTransactionId}`,
+      redirectMode: "REDIRECT",
+      callbackUrl: process.env.PHONEPE_WEBHOOK_URL,
+      paymentInstrument: { type: "PAY_PAGE" }
+    };
 
-    return res.status(200).json({
+    const base64Payload = Buffer.from(JSON.stringify(payload)).toString("base64");
+
+    const checksum =
+      crypto
+        .createHash("sha256")
+        .update(base64Payload + "/pg/v1/pay" + process.env.PHONEPE_SALT_KEY)
+        .digest("hex") +
+      "###" +
+      process.env.PHONEPE_SALT_INDEX;
+
+    const response = await axios.post(
+      `${process.env.PHONEPE_BASE_URL}/pg/v1/pay`,
+      { request: base64Payload },
+      { headers: { "X-VERIFY": checksum, "Content-Type": "application/json" } }
+    );
+
+    return res.json({
       success: true,
-      message: "Payment order created",
-      payment: {
-        merchantTransactionId,
-        amount,
-        upiId: event.upiId,
-        photographerName: event.photographerId.name,
-        eventName: event.eventName,
-      },
+      redirectUrl: response.data.data.instrumentResponse.redirectInfo.url,
     });
-  } catch (error) {
-    return res.status(500).json({ success: false, message: "Server error" });
+  } catch (err) {
+    console.error("Create order error:", err);
+    res.status(500).json({ success: false, message: "Payment initiation failed" });
   }
 };
 
 export const getPaymentStatus = async (req, res) => {
-  try {
-    const { merchantTransactionId } = req.params;
+  const payment = await Payment.findOne({
+    merchantTransactionId: req.params.merchantTransactionId
+  });
 
-    const payment = await Payment.findOne({ merchantTransactionId });
-
-    if (!payment) {
-      return res.status(404).json({ success: false, message: "Payment not found" });
-    }
-
-    return res.json({
-      success: true,
-      paymentStatus: payment.status,
-    });
-  } catch (error) {
-    return res.status(500).json({ success: false, message: "Server error" });
+  if (!payment) {
+    return res.status(404).json({ success: false, status: "NOT_FOUND" });
   }
+
+  return res.json({
+    success: true,
+    status: payment.status // PENDING | COMPLETED | FAILED
+  });
 };
 
 export const getEarnings = async (req, res) => {
   try {
-    const photographerId = req.user.id; // Assuming user is set by auth middleware
+    const photographerId = req.user.id;
 
-    // Aggregate earnings by event
     const earnings = await Payment.aggregate([
       {
         $match: {
-          photographerId: new require('mongoose').Types.ObjectId(photographerId),
-          status: 'COMPLETED'
-        }
+          photographerId: new mongoose.Types.ObjectId(photographerId),
+          status: "COMPLETED",
+        },
       },
       {
         $group: {
-          _id: '$eventId',
-          totalAmount: { $sum: '$amount' },
+          _id: "$eventId",
+          totalAmount: { $sum: "$amount" },
           paymentCount: { $sum: 1 },
-          photoCount: { $sum: { $size: '$photoKeys' } },
-          lastPaymentDate: { $max: '$completedAt' }
-        }
+          imagesDownloaded: { $sum: "$imagesCount" },
+          lastPaymentDate: { $max: "$completedAt" },
+        },
       },
       {
         $lookup: {
-          from: 'events',
-          localField: '_id',
-          foreignField: '_id',
-          as: 'event'
-        }
+          from: "events",
+          localField: "_id",
+          foreignField: "_id",
+          as: "event",
+        },
       },
-      {
-        $unwind: '$event'
-      },
+      { $unwind: "$event" },
       {
         $project: {
-          eventId: '$_id',
-          eventName: '$event.eventName',
+          eventId: "$_id",
+          eventName: "$event.eventName",
           totalAmount: 1,
           paymentCount: 1,
-          photoCount: 1,
-          lastPaymentDate: 1
-        }
+          imagesDownloaded: 1,
+          lastPaymentDate: 1,
+        },
+      },
+      { $sort: { lastPaymentDate: -1 } },
+    ]);
+// Added comment
+    const totals = await Payment.aggregate([
+      {
+        $match: {
+          photographerId: new mongoose.Types.ObjectId(photographerId),
+        },
       },
       {
-        $sort: { lastPaymentDate: -1 }
-      }
+        $group: {
+          _id: null,
+          totalEarnings: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "COMPLETED"] }, "$amount", 0],
+            },
+          },
+          totalPayments: {
+            $sum: { $cond: [{ $eq: ["$status", "COMPLETED"] }, 1, 0] },
+          },
+          totalFailedPayments: {
+            $sum: { $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0] },
+          },
+          totalImagesDownloaded: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "COMPLETED"] }, "$imagesCount", 0],
+            },
+          },
+        },
+      },
     ]);
 
-    // Calculate total earnings
-    const totalEarnings = earnings.reduce((sum, earning) => sum + earning.totalAmount, 0);
-
-    return res.json({
+    res.json({
       success: true,
       earnings,
-      totalEarnings
+      ...totals[0],
     });
-  } catch (error) {
-    return res.status(500).json({ success: false, message: "Server error" });
+  } catch {
+    res.status(500).json({ success: false });
   }
 };
