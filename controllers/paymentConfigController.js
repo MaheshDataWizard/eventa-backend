@@ -1,10 +1,9 @@
 import PaymentConfig from '../models/paymentConfigModel.js';
 import User from '../models/userModel.js';
-import bcrypt from 'bcryptjs';
 
 export const savePaymentConfig = async (req, res) => {
   try {
-    const userId = req.user.id; // Using userId consistently
+    const userId = req.user.id;
     const { phonepeMerchantId, phonepeSaltKey, phonepeSaltIndex } = req.body;
     
     // Validate photographer role
