@@ -15,7 +15,7 @@ const otpSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["signup", "login", "forgot-password","delete-profile"],
+      enum: ["signup", "login", "forgot-password","delete-profile","payment-config-update"],
       required: true,
     },
     expiresAt: {
