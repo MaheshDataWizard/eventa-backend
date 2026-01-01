@@ -1,6 +1,4 @@
-// models/paymentConfigModel.js
 import mongoose from 'mongoose';
-import bcrypt from 'bcryptjs';
 
 const paymentConfigSchema = new mongoose.Schema({
   userId: {
@@ -35,12 +33,6 @@ const paymentConfigSchema = new mongoose.Schema({
   timestamps: true
 });
 
-paymentConfigSchema.pre('save', async function () {
-    if (this.isModified('phonepeSaltKey')) {
-      this.phonepeSaltKey = await bcrypt.hash(this.phonepeSaltKey, 12);
-    }
-  });
-  
 const PaymentConfig = mongoose.model('PaymentConfig', paymentConfigSchema);
 
 export default PaymentConfig;

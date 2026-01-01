@@ -1,5 +1,6 @@
 import Event from "../models/eventModel.js";
 import Payment from "../models/paymentModel.js";
+import PaymentConfig from "../models/paymentConfigModel.js";
 import crypto from "crypto";
 import axios from "axios";
 import mongoose from "mongoose";
@@ -18,6 +19,19 @@ export const createPaymentOrder = async (req, res) => {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
 
+     // ✅ Fetch photographer payment config
+    const paymentConfig = await PaymentConfig.findOne({
+      userId: event.photographerId,
+      isActive: true
+    });
+
+    if (!paymentConfig) {
+      return res.status(400).json({
+        success: false,
+        message: "Photographer payment configuration not found"
+      });
+    }
+
     const merchantTransactionId = `MT_${Date.now()}`;
 
     await Payment.create({
@@ -31,7 +45,7 @@ export const createPaymentOrder = async (req, res) => {
     });
 
     const payload = {
-      merchantId: process.env.PHONEPE_MERCHANT_ID,
+      merchantId: paymentConfig.phonepeMerchantId,
       merchantTransactionId,
       merchantUserId: "guest-user",
       amount: amount * 100,
@@ -46,7 +60,7 @@ export const createPaymentOrder = async (req, res) => {
     const checksum =
       crypto
         .createHash("sha256")
-        .update(base64Payload + "/pg/v1/pay" + process.env.PHONEPE_SALT_KEY)
+        .update(base64Payload + "/pg/v1/pay" + paymentConfig.phonepeSaltKey)
         .digest("hex") +
       "###" +
       process.env.PHONEPE_SALT_INDEX;
