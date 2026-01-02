@@ -34,6 +34,6 @@ userRouter.post('/delete-otp', apiAuth, sendDeleteOTP);
 userRouter.post('/verify-delete-otp', apiAuth, verifyDeleteOTP);
 
 // Profile and logout
-userRouter.get("/profile", apiAuth, getProfile);
+userRouter.get("/check-auth", apiAuth, getProfile);
 userRouter.post("/logout", logout); // Remove apiAuth to allow logout even if token is invalid
 export default userRouter;
