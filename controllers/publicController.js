@@ -9,6 +9,8 @@ const bucketName = process.env.R2_BUCKET_NAME; // ✅ FIXED: Define once
 export const publicGallery = async (req, res) => {
   try {
     const { shareCode } = req.params;
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 12));
 
     // ✅ SIMPLE: Only public events (no owner logic needed)
     const event = await Event.findOne({ 
@@ -34,7 +36,7 @@ export const publicGallery = async (req, res) => {
     });
 
     const data = await r2.send(command);
-    const images = [];
+    const allImages = [];
 
     if (data.Contents) {
       for (const obj of data.Contents) {
@@ -47,7 +49,7 @@ export const publicGallery = async (req, res) => {
           { expiresIn: 1800 }
         );
 
-        images.push({
+        allImages.push({
           key: obj.Key,
           url: signedUrl,
           size: obj.Size,
@@ -55,6 +57,13 @@ export const publicGallery = async (req, res) => {
         });
       }
     }
+
+    // ✅ Pagination logic
+    const totalCount = allImages.length;
+    const totalPages = Math.ceil(totalCount / limit);
+    const startIdx = (page - 1) * limit;
+    const endIdx = startIdx + limit;
+    const paginatedImages = allImages.slice(startIdx, endIdx);
 
     return res.json({
       success: true,
@@ -65,7 +74,13 @@ export const publicGallery = async (req, res) => {
         photosCount: event.photosCount,
         isPublic: event.isPublic,
       },
-      images,
+      images: paginatedImages,
+      pagination: {
+        currentPage: page,
+        totalPages,
+        totalCount,
+        limit,
+      },
     });
   } catch (error) {
     console.error("Public gallery error:", error);
@@ -78,6 +93,8 @@ export const photographerGallery = async (req, res) => {
   try {
     const { shareCode } = req.params;
     const photographerId = req.user.id; // ✅ Guaranteed from auth middleware
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 12));
 
     // ✅ Owner-only: Find ANY event by owner (public/private)
     const event = await Event.findOne({ 
@@ -103,7 +120,7 @@ export const photographerGallery = async (req, res) => {
     });
 
     const data = await r2.send(command);
-    const images = [];
+    const allImages = [];
 
     if (data.Contents) {
       for (const obj of data.Contents) {
@@ -116,7 +133,7 @@ export const photographerGallery = async (req, res) => {
           { expiresIn: 1800 }
         );
 
-        images.push({
+        allImages.push({
           key: obj.Key,
           url: signedUrl,
           size: obj.Size,
@@ -124,6 +141,13 @@ export const photographerGallery = async (req, res) => {
         });
       }
     }
+
+    // ✅ Pagination logic
+    const totalCount = allImages.length;
+    const totalPages = Math.ceil(totalCount / limit);
+    const startIdx = (page - 1) * limit;
+    const endIdx = startIdx + limit;
+    const paginatedImages = allImages.slice(startIdx, endIdx);
 
     return res.json({
       success: true,
@@ -134,7 +158,13 @@ export const photographerGallery = async (req, res) => {
         photosCount: event.photosCount,
         isPublic: event.isPublic,
       },
-      images,
+      images: paginatedImages,
+      pagination: {
+        currentPage: page,
+        totalPages,
+        totalCount,
+        limit,
+      },
     });
   } catch (error) {
     console.error("Photographer gallery error:", error);
