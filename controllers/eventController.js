@@ -11,7 +11,7 @@ export const createEvent = async (req, res) => {
       location,
       description,
       isPublic = false,
-    } = req.body; 
+    } = req.body;
 
     const photographerId = req.user.id;
 
