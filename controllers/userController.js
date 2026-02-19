@@ -71,6 +71,7 @@ export const register = async (req, res) => {
     return res.status(201).json({
       success: true,
       message: "Photographer registered successfully",
+      token, // ✅ Return token for non-cookie fallback
       user: {
         id: user._id,
         photographerId: user._id.toString(),
@@ -125,6 +126,7 @@ export const login = async (req, res) => {
 
     return res.status(200).json({
       success: true,
+      token, // ✅ Return token for non-cookie fallback
       user: {
         id: user._id,
         photographerId: user._id.toString(),
