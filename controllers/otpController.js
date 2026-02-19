@@ -81,6 +81,8 @@ const issueAuthCookie = (res, user) => {
     maxAge: 30 * 24 * 60 * 60 * 1000,
     path: "/",
   });
+
+  return token; // ✅ Return token for frontend fallback
 };
 
 /* =====================================================
@@ -125,11 +127,12 @@ export const verifyLoginOTP = async (req, res) => {
     await verifyOTP({ email, otp, type: "login" });
 
     const user = await User.findOne({ email });
-    issueAuthCookie(res, user);
+    const token = issueAuthCookie(res, user);
 
     res.json({
       success: true,
       message: "Login successful",
+      token, // ✅ Return token
       user: {
         id: user._id,
         photographerId: user._id.toString(),
@@ -235,11 +238,12 @@ export const verifySignupOTP = async (req, res) => {
       role: role || "photographer",
     });
 
-    issueAuthCookie(res, user);
+    const token = issueAuthCookie(res, user);
 
     res.status(201).json({
       success: true,
       message: "Account created",
+      token, // ✅ Return token
       user: {
         id: user._id,
         photographerId: user._id.toString(),

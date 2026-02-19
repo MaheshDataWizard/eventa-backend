@@ -1,19 +1,29 @@
 import jwt from "jsonwebtoken";
 
 export const apiAuth = (req, res, next) => {
-  
   try {
-    const token = req.cookies.token;
+    // 1️⃣ Try to get token from cookies
+    let token = req.cookies.token;
+
+    // 2️⃣ If no cookie, try to get from Authorization header (fallback for cross-domain)
+    if (!token && req.headers.authorization) {
+      const authHeader = req.headers.authorization;
+      if (authHeader.startsWith("Bearer ")) {
+        token = authHeader.split(" ")[1];
+      }
+    }
+
     if (!token) {
       return res.status(401).json({ success: false, message: "No token provided" });
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET_KEY);
-    
+
     // ✅ Attach full user data
     req.user = decoded;
     next();
   } catch (error) {
+    console.error("Auth error:", error.message);
     return res.status(401).json({ success: false, message: "Invalid token" });
   }
 };
