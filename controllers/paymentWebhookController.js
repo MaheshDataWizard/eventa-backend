@@ -1,5 +1,7 @@
 import crypto from "crypto";
 import Payment from "../models/paymentModel.js";
+import Subscription from "../models/subscriptionModel.js";
+import { notifyUser } from "../services/notificationService.js";
 
 export const phonepeWebhook = async (req, res) => {
   try {
@@ -58,6 +60,19 @@ export const phonepeWebhook = async (req, res) => {
       payment.instrumentType = payload.data.paymentInstrument?.type;
       payment.utr = payload.data.paymentInstrument?.utr;
       payment.imagesCount = payment.photoKeys.length;
+      // If this payment corresponds to a subscription purchase, activate/extend subscription
+      try {
+        const sub = await Subscription.findOne({ photographerId: payment.photographerId });
+        if (sub) {
+          sub.status = "ACTIVE";
+          // if endDate exists, extend by 30 days (example)
+          const base = sub.endDate && new Date(sub.endDate) > new Date() ? new Date(sub.endDate) : new Date();
+          sub.endDate = new Date(base.getTime() + 30 * 24 * 60 * 60 * 1000);
+          await sub.save();
+        }
+      } catch (err) {
+        console.error('Failed to update subscription after payment:', err.message);
+      }
     } else if (state === "FAILED") {
       payment.status = "FAILED";
       payment.responseCode = payload.data.responseCode;
@@ -67,6 +82,17 @@ export const phonepeWebhook = async (req, res) => {
     }
 
     await payment.save();
+    // Send notifications to photographer about payment status
+    try {
+      const userId = payment.photographerId;
+      if (payment.status === 'COMPLETED') {
+        await notifyUser(userId, 'Payment Received', `Your payment of ${payment.amount} was received.`, 'billing', { paymentId: payment._id });
+      } else if (payment.status === 'FAILED') {
+        await notifyUser(userId, 'Payment Failed', `Your payment of ${payment.amount} failed. Please retry.`, 'billing', { paymentId: payment._id });
+      }
+    } catch (err) {
+      console.error('Notification send failed:', err.message);
+    }
     return res.sendStatus(200);
   } catch {
     // Never expose internal errors to payment gateway
