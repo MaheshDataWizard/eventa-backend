@@ -35,3 +35,11 @@ export const photographerAuth = (req, res, next) => {
   }
   next();
 };
+
+// Admin-only middleware
+export const adminAuth = (req, res, next) => {
+  if (req.user.role !== "admin") {
+    return res.status(403).json({ success: false, message: "Admin access only" });
+  }
+  next();
+};

@@ -11,6 +11,7 @@ import eventRouter from "./routes/eventRoutes.js";
 import publicRouter from "./routes/publicRoutes.js";
 import paymentRouter from "./routes/paymentRoutes.js";
 import downloadRoute from "./routes/downloadRoutes.js";
+import planRouter from "./routes/planRoutes.js";
 dotenv.config();
 connectDB();
 
@@ -39,6 +40,7 @@ app.use("/api/images", imageRouter);
 app.use("/api/public", publicRouter);
 app.use("/api/payment", paymentRouter);
 app.use("/api/download", downloadRoute);
+app.use("/api/admin/plans", planRouter);
 
 app.listen(process.env.PORT, () => {
   // Server started
