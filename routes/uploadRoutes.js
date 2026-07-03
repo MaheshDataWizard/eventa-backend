@@ -5,6 +5,7 @@ import {
   getUploadStatus
 } from "../controllers/uploadController.js";
 import { apiAuth, photographerAuth } from "../middleware/auth.js";
+import { checkUploadQuota } from "../middleware/quota.js";
 
 const router = express.Router();
 
@@ -12,6 +13,7 @@ const router = express.Router();
 router.post("/generate-urls",
   apiAuth,
   photographerAuth,
+  checkUploadQuota,
   generateUploadUrls
 );
 

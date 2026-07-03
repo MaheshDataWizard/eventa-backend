@@ -1,0 +1,98 @@
+import Plan from "../models/planModel.js";
+import Subscription from "../models/subscriptionModel.js";
+import StorageUsage from "../models/storageUsageModel.js";
+
+const startOfToday = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const startOfMonth = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), 1);
+
+export const getActivePlanForUser = async (photographerId) => {
+  const sub = await Subscription.findOne({ photographerId, status: "ACTIVE" }).populate("planId");
+  if (sub && sub.planId) return { plan: sub.planId, subscription: sub };
+  const defaultPlan = await Plan.findOne({ isDefault: true });
+  return { plan: defaultPlan, subscription: sub || null };
+};
+
+export const canUploadBatch = async (photographerId, files = []) => {
+  // files: [{ name, size, type }]
+  const { plan, subscription } = await getActivePlanForUser(photographerId);
+  if (!plan) return { ok: false, reason: "No plan found for user" };
+
+  const features = plan.features || {};
+  const batchCount = files.length;
+  const batchSize = files.reduce((s, f) => s + (f.size || 0), 0);
+
+  // Storage allowance
+  const extras = (subscription && subscription.addons && subscription.addons.extraStorageBytes) || 0;
+  const allowedStorage = features.unlimited ? 0 : (features.storageBytes || 0) + extras;
+
+  // File size limit
+  const maxFileSize = features.maxFileSizeBytes || 0;
+
+  // Counters
+  let usage = await StorageUsage.findOne({ photographerId });
+  if (!usage) {
+    usage = await StorageUsage.create({ photographerId });
+  }
+
+  // Reset daily/monthly counters when needed
+  const now = new Date();
+  const todayStart = startOfToday(now);
+  const monthStart = startOfMonth(now);
+
+  if (!usage.todayResetAt || new Date(usage.todayResetAt) < todayStart) {
+    usage.todayUploads = 0;
+    usage.todayResetAt = todayStart;
+    await usage.save();
+  }
+  if (!usage.monthResetAt || new Date(usage.monthResetAt) < monthStart) {
+    usage.monthUploads = 0;
+    usage.monthResetAt = monthStart;
+    await usage.save();
+  }
+
+  // Check individual file size
+  if (maxFileSize > 0) {
+    for (const f of files) {
+      if ((f.size || 0) > maxFileSize) {
+        return { ok: false, reason: `File ${f.name} exceeds max size of ${maxFileSize} bytes` };
+      }
+    }
+  }
+
+  // Check storage
+  if (!features.unlimited && allowedStorage > 0) {
+    const projected = (usage.usedBytes || 0) + batchSize;
+    if (projected > allowedStorage) {
+      return { ok: false, reason: "Insufficient storage for this upload batch" };
+    }
+  }
+
+  // Check daily limit
+  if (features.dailyUploadLimit && features.dailyUploadLimit > 0) {
+    if ((usage.todayUploads || 0) + batchCount > features.dailyUploadLimit) {
+      return { ok: false, reason: "Daily upload limit exceeded" };
+    }
+  }
+
+  // Check monthly limit
+  if (features.monthlyUploadLimit && features.monthlyUploadLimit > 0) {
+    if ((usage.monthUploads || 0) + batchCount > features.monthlyUploadLimit) {
+      return { ok: false, reason: "Monthly upload limit exceeded" };
+    }
+  }
+
+  return { ok: true, details: { plan, subscription, usage } };
+};
+
+export const applyUploadUsage = async (photographerId, addedBytes = 0, addedFiles = 0) => {
+  const usage = await StorageUsage.findOneAndUpdate(
+    { photographerId },
+    {
+      $inc: { usedBytes: addedBytes, filesCount: addedFiles, todayUploads: addedFiles, monthUploads: addedFiles }
+    },
+    { new: true, upsert: true }
+  );
+  return usage;
+};
+
+export default { getActivePlanForUser, canUploadBatch, applyUploadUsage };
