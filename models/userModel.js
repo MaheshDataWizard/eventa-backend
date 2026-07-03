@@ -8,7 +8,7 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, select: false },
     role: {
       type: String,
-      enum: ["photographer", "admin"],
+      enum: ["photographer", "support", "admin", "superadmin"],
       default: "photographer",
     },
   },
