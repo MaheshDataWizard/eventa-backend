@@ -23,7 +23,7 @@ const app = express();
 
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:4173",
+    origin: [process.env.FRONTEND_URL, process.env.ADMIN_FRONTEND_URL, "http://localhost:5173", "http://localhost:4173"],
     credentials: true,
   })
 );
