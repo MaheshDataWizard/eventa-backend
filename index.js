@@ -13,6 +13,7 @@ import paymentRouter from "./routes/paymentRoutes.js";
 import downloadRoute from "./routes/downloadRoutes.js";
 import planRouter from "./routes/planRoutes.js";
 import subscriptionRouter from "./routes/subscriptionRoutes.js";
+import adminRouter from "./routes/adminRoutes.js";
 dotenv.config();
 connectDB();
 
@@ -43,6 +44,7 @@ app.use("/api/payment", paymentRouter);
 app.use("/api/download", downloadRoute);
 app.use("/api/admin/plans", planRouter);
 app.use("/api/admin/subscriptions", subscriptionRouter);
+app.use("/api/admin", adminRouter);
 
 app.listen(process.env.PORT, () => {
   // Server started

@@ -4,6 +4,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { r2 } from "../config/r2Client.js";
 import Event from "../models/eventModel.js";
 import Image from "../models/Image.js";
+import { applyUploadUsage } from "../services/quotaService.js";
 
 // Generate signed URLs for direct R2 upload
 export const generateUploadUrls = async (req, res) => {
@@ -201,6 +202,15 @@ export const confirmUploads = async (req, res) => {
 
     await Promise.all(eventUpdatePromises);  // Parallel event updates [web:15]
 
+    // 4. Update global storage usage counters for the photographer
+    const totalAddedBytes = Object.values(eventMetrics).reduce((s, m) => s + (m.totalSizeInBytes || 0), 0);
+    if (totalAddedBytes > 0 && totalSuccess > 0) {
+      try {
+        await applyUploadUsage(photographerId, totalAddedBytes, totalSuccess);
+      } catch (err) {
+        console.error("Failed to apply upload usage:", err);
+      }
+    }
     return res.status(200).json({
       success: true,
       message: `Processed ${uploadResults.length} uploads: ${totalSuccess} successful, ${totalFail} failed`,
