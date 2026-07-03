@@ -5,7 +5,7 @@ import User from "../models/userModel.js";
 /**
  * Helper: create JWT token
  */
-const createToken = (user) => {
+export const createToken = (user) => {
   return jwt.sign(
     {
       id: user._id,
@@ -20,7 +20,7 @@ const createToken = (user) => {
 /**
  * Helper: set auth cookie (env-safe)
  */
-const setAuthCookie = (res, token) => {
+export const setAuthCookie = (res, token) => {
   res.cookie("token", token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

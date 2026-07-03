@@ -15,6 +15,7 @@ import planRouter from "./routes/planRoutes.js";
 import subscriptionRouter from "./routes/subscriptionRoutes.js";
 import adminRouter from "./routes/adminRoutes.js";
 import roleRouter from "./routes/roleRoutes.js";
+import adminAuthRouter from "./routes/adminAuthRoutes.js";
 dotenv.config();
 connectDB();
 
@@ -22,7 +23,7 @@ const app = express();
 
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:5173",
+    origin: process.env.FRONTEND_URL || "http://localhost:4173",
     credentials: true,
   })
 );
@@ -37,6 +38,7 @@ app.get("/", (req, res) => {
 });
 
 app.use("/api/user", userRouter);
+app.use("/api/auth", adminAuthRouter);
 app.use("/api/events", eventRouter);
 app.use("/api/upload", uploadRouter);
 app.use("/api/images", imageRouter);
