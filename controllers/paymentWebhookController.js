@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import Payment from "../models/paymentModel.js";
 import Subscription from "../models/subscriptionModel.js";
+import Plan from "../models/planModel.js";
 import { notifyUser } from "../services/notificationService.js";
 
 export const phonepeWebhook = async (req, res) => {
@@ -60,18 +61,32 @@ export const phonepeWebhook = async (req, res) => {
       payment.instrumentType = payload.data.paymentInstrument?.type;
       payment.utr = payload.data.paymentInstrument?.utr;
       payment.imagesCount = payment.photoKeys.length;
-      // If this payment corresponds to a subscription purchase, activate/extend subscription
-      try {
-        const sub = await Subscription.findOne({ photographerId: payment.photographerId });
-        if (sub) {
-          sub.status = "ACTIVE";
-          // if endDate exists, extend by 30 days (example)
-          const base = sub.endDate && new Date(sub.endDate) > new Date() ? new Date(sub.endDate) : new Date();
-          sub.endDate = new Date(base.getTime() + 30 * 24 * 60 * 60 * 1000);
-          await sub.save();
+
+      if (payment.purpose === "subscription" && payment.planId) {
+        try {
+          const plan = await Plan.findById(payment.planId);
+          const base = payment.completedAt && payment.completedAt > new Date() ? new Date(payment.completedAt) : new Date();
+          const newEnd = new Date(base.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+          const sub = await Subscription.findOne({ photographerId: payment.photographerId });
+          if (sub) {
+            sub.status = "ACTIVE";
+            sub.planId = payment.planId;
+            sub.startDate = sub.startDate || new Date();
+            sub.endDate = newEnd;
+            await sub.save();
+          } else {
+            await Subscription.create({
+              photographerId: payment.photographerId,
+              planId: payment.planId,
+              status: "ACTIVE",
+              startDate: new Date(),
+              endDate: newEnd,
+            });
+          }
+        } catch (err) {
+          console.error('Failed to update subscription after payment:', err.message);
         }
-      } catch (err) {
-        console.error('Failed to update subscription after payment:', err.message);
       }
     } else if (state === "FAILED") {
       payment.status = "FAILED";

@@ -4,6 +4,7 @@ import Subscription from "../models/subscriptionModel.js";
 import Plan from "../models/planModel.js";
 import Image from "../models/Image.js";
 import Payment from "../models/paymentModel.js";
+import QuotaSettings from "../models/quotaSettingsModel.js";
 
 const startOfToday = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
@@ -63,25 +64,31 @@ export const listPhotographers = async (req, res) => {
 
     // Attach usage, plan and photo counts
     const ids = photographers.map(p => p._id);
-    const usages = await StorageUsage.find({ photographerId: { $in: ids } }).lean();
-    const subs = await Subscription.find({ photographerId: { $in: ids }, status: "ACTIVE" }).populate('planId').lean();
-    const photoCounts = await Image.aggregate([
-      { $match: { photographerId: { $in: ids } } },
-      { $group: { _id: "$photographerId", count: { $sum: 1 } } }
-    ]);
+    const usages = await StorageUsage.find({}).lean();
+    const subs = await Subscription.find({ status: "ACTIVE" }).populate('planId').lean();
+    const images = await Image.find({}).lean();
 
     const photoMap = {};
-    for (const p of photoCounts) photoMap[p._id.toString()] = p.count;
+    for (const image of images) {
+      const key = image.photographerId?.toString();
+      if (!key) continue;
+      photoMap[key] = (photoMap[key] || 0) + 1;
+    }
     const usageMap = {};
-    for (const u of usages) usageMap[u.photographerId.toString()] = u;
+    for (const usage of usages) {
+      usageMap[usage.photographerId?.toString()] = usage;
+    }
     const subMap = {};
-    for (const s of subs) subMap[s.photographerId.toString()] = s;
+    for (const sub of subs) {
+      subMap[sub.photographerId?.toString()] = sub;
+    }
 
     const list = photographers.map(p => ({
       _id: p._id,
       name: p.name,
       email: p.email,
       createdAt: p.createdAt,
+      isFrozen: Boolean(p.isFrozen),
       storageUsedBytes: usageMap[p._id?.toString()]?.usedBytes || 0,
       filesCount: usageMap[p._id?.toString()]?.filesCount || 0,
       todayUploads: usageMap[p._id?.toString()]?.todayUploads || 0,
@@ -109,6 +116,58 @@ export const getStorageForUser = async (req, res) => {
     const sub = await Subscription.findOne({ photographerId: userId, status: "ACTIVE" }).populate('planId').lean();
 
     res.json({ success: true, data: { user: { _id: user._id, name: user.name, email: user.email }, usage, subscription: sub } });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+export const getQuotaSettings = async (req, res) => {
+  try {
+    let settings = await QuotaSettings.findOne({ key: "global" }).lean();
+    if (!settings) {
+      settings = await QuotaSettings.create({ key: "global" });
+    }
+
+    res.json({ success: true, data: settings });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+export const updateQuotaSettings = async (req, res) => {
+  try {
+    const updates = req.body || {};
+    const settings = await QuotaSettings.findOneAndUpdate(
+      { key: "global" },
+      { $set: updates },
+      { new: true, upsert: true, setDefaultsOnInsert: true }
+    );
+
+    res.json({ success: true, data: settings });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+export const updatePhotographerStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { isFrozen } = req.body;
+
+    const user = await User.findByIdAndUpdate(
+      id,
+      { $set: { isFrozen: Boolean(isFrozen) } },
+      { new: true }
+    );
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: "Photographer not found" });
+    }
+
+    res.json({ success: true, data: { _id: user._id, isFrozen: user.isFrozen } });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: "Server error" });

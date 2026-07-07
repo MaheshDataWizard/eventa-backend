@@ -6,6 +6,7 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true },
     phone: { type: String }, // Photographer contact
     password: { type: String, required: true, select: false },
+    isFrozen: { type: Boolean, default: false },
     role: {
       type: String,
       enum: ["photographer", "support", "admin", "superadmin"],

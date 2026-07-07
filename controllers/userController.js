@@ -168,6 +168,7 @@ export const getProfile = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        isFrozen: user.isFrozen || false,
       },
     });
   } catch (error) {

@@ -1,6 +1,8 @@
 import Plan from "../models/planModel.js";
 import Subscription from "../models/subscriptionModel.js";
 import StorageUsage from "../models/storageUsageModel.js";
+import QuotaSettings from "../models/quotaSettingsModel.js";
+import User from "../models/userModel.js";
 
 const startOfToday = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const startOfMonth = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), 1);
@@ -12,21 +14,58 @@ export const getActivePlanForUser = async (photographerId) => {
   return { plan: defaultPlan, subscription: sub || null };
 };
 
+export const getEffectiveQuota = async (photographerId) => {
+  const { plan, subscription } = await getActivePlanForUser(photographerId);
+  const settings = await QuotaSettings.findOne({ key: "global" }).lean();
+
+  if (plan && !plan.isDefault && plan.features) {
+    return {
+      plan,
+      subscription,
+      source: "subscription",
+      features: plan.features,
+      settings,
+    };
+  }
+
+  const freeSettings = {
+    photosLimit: settings?.freePhotosLimit ?? 10,
+    storageBytes: settings?.freeStorageBytes ?? 50 * 1024 * 1024,
+    dailyUploadLimit: settings?.freeDailyUploadLimit ?? 10,
+    monthlyUploadLimit: settings?.freeMonthlyUploadLimit ?? 100,
+    maxFileSizeBytes: settings?.freeMaxFileSizeBytes ?? 50 * 1024 * 1024,
+    unlimited: false,
+  };
+
+  return {
+    plan,
+    subscription,
+    source: "free-tier",
+    features: freeSettings,
+    settings,
+  };
+};
+
 export const canUploadBatch = async (photographerId, files = []) => {
   // files: [{ name, size, type }]
-  const { plan, subscription } = await getActivePlanForUser(photographerId);
-  if (!plan) return { ok: false, reason: "No plan found for user" };
+  const { plan, subscription, features } = await getEffectiveQuota(photographerId);
+  if (!plan && !features) return { ok: false, reason: "No plan found for user" };
 
-  const features = plan.features || {};
+  const user = await User.findById(photographerId).lean();
+  if (user?.isFrozen) {
+    return { ok: false, reason: "Account is frozen. Contact admin to restore access." };
+  }
+
+  const resolvedFeatures = features || {};
   const batchCount = files.length;
   const batchSize = files.reduce((s, f) => s + (f.size || 0), 0);
 
   // Storage allowance
   const extras = (subscription && subscription.addons && subscription.addons.extraStorageBytes) || 0;
-  const allowedStorage = features.unlimited ? 0 : (features.storageBytes || 0) + extras;
+  const allowedStorage = resolvedFeatures.unlimited ? 0 : (resolvedFeatures.storageBytes || 0) + extras;
 
   // File size limit
-  const maxFileSize = features.maxFileSizeBytes || 0;
+  const maxFileSize = resolvedFeatures.maxFileSizeBytes || 0;
 
   // Counters
   let usage = await StorageUsage.findOne({ photographerId });
@@ -59,8 +98,14 @@ export const canUploadBatch = async (photographerId, files = []) => {
     }
   }
 
+  if (resolvedFeatures.photosLimit && resolvedFeatures.photosLimit > 0) {
+    if ((usage.filesCount || 0) + batchCount > resolvedFeatures.photosLimit) {
+      return { ok: false, reason: `Photo limit exceeded. Maximum ${resolvedFeatures.photosLimit} photos allowed.` };
+    }
+  }
+
   // Check storage
-  if (!features.unlimited && allowedStorage > 0) {
+  if (!resolvedFeatures.unlimited && allowedStorage > 0) {
     const projected = (usage.usedBytes || 0) + batchSize;
     if (projected > allowedStorage) {
       return { ok: false, reason: "Insufficient storage for this upload batch" };
@@ -68,20 +113,20 @@ export const canUploadBatch = async (photographerId, files = []) => {
   }
 
   // Check daily limit
-  if (features.dailyUploadLimit && features.dailyUploadLimit > 0) {
-    if ((usage.todayUploads || 0) + batchCount > features.dailyUploadLimit) {
+  if (resolvedFeatures.dailyUploadLimit && resolvedFeatures.dailyUploadLimit > 0) {
+    if ((usage.todayUploads || 0) + batchCount > resolvedFeatures.dailyUploadLimit) {
       return { ok: false, reason: "Daily upload limit exceeded" };
     }
   }
 
   // Check monthly limit
-  if (features.monthlyUploadLimit && features.monthlyUploadLimit > 0) {
-    if ((usage.monthUploads || 0) + batchCount > features.monthlyUploadLimit) {
+  if (resolvedFeatures.monthlyUploadLimit && resolvedFeatures.monthlyUploadLimit > 0) {
+    if ((usage.monthUploads || 0) + batchCount > resolvedFeatures.monthlyUploadLimit) {
       return { ok: false, reason: "Monthly upload limit exceeded" };
     }
   }
 
-  return { ok: true, details: { plan, subscription, usage } };
+  return { ok: true, details: { plan, subscription, usage, features: resolvedFeatures, source: "free-tier" } };
 };
 
 export const applyUploadUsage = async (photographerId, addedBytes = 0, addedFiles = 0) => {
@@ -95,4 +140,4 @@ export const applyUploadUsage = async (photographerId, addedBytes = 0, addedFile
   return usage;
 };
 
-export default { getActivePlanForUser, canUploadBatch, applyUploadUsage };
+export default { getActivePlanForUser, getEffectiveQuota, canUploadBatch, applyUploadUsage };
